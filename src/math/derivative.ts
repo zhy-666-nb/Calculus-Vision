@@ -12,7 +12,7 @@ import type { DerivativeResult, HigherDerivativeItem, SymbolicStep } from '../ty
 import { compileExpression, parsePiecewiseBranches, toMathjsExpression } from './expression';
 import { prettifyExpression, toLatex } from './symbolic';
 
-/** 高阶导数稳定阶梯配色（克制区分、暗底高对比度） */
+/** 高阶导数稳定阶梯配色（克制区分、暗底高对比度，支持 1~8 阶） */
 export const HIGHER_DERIVATIVE_COLORS = [
   '#a855f7', // 1 阶：紫
   '#f472b6', // 2 阶：玫粉
@@ -20,6 +20,8 @@ export const HIGHER_DERIVATIVE_COLORS = [
   '#34d399', // 4 阶：翠绿
   '#fb923c', // 5 阶：暖橙
   '#818cf8', // 6 阶：靛蓝
+  '#e879f9', // 7 阶：浅洋红
+  '#f87171', // 8 阶：珊瑚红
 ];
 
 /** 把 mathjs 节点转回内部表达式字符串（natural log 统一写成 ln） */
@@ -457,10 +459,10 @@ function isZeroExpression(expr: string): boolean {
 }
 
 /**
- * 逐阶计算高阶导数链（最多 6 阶，防止复杂函数符号膨胀卡死主线程）
+ * 逐阶计算高阶导数链（最多 8 阶，防止复杂函数符号膨胀卡死主线程）
  */
 export function computeHigherDerivatives(rawExpr: string, maxOrder = 4): HigherDerivativeItem[] {
-  const safeMax = Math.max(1, Math.min(6, Math.round(maxOrder)));
+  const safeMax = Math.max(1, Math.min(8, Math.round(maxOrder)));
   const compiled = compileExpression(rawExpr);
   if (compiled.error) {
     return [

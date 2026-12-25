@@ -258,10 +258,16 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
           tangentX: store.tangentX,
           secantDx: store.secantDx,
           showDerivativeTrace: store.showDerivativeTrace,
+          showTangentOverlay: store.showTangentOverlay,
+          showHigherDerivativesOnGraph: store.showHigherDerivativesOnGraph,
+          selectedDerivativeOrders: store.selectedDerivativeOrders,
           derivativeSubView: store.derivativeSubView,
           higherDerivatives: store.higherDerivatives,
           hiddenDerivativeOrders: store.hiddenDerivativeOrders,
           focusedDerivativeOrder: store.focusedDerivativeOrder,
+          showTaylorOnGraph: store.showTaylorOnGraph,
+          taylorCurves: store.taylorCurves,
+          focusedTaylorOrder: store.focusedTaylorOrder,
           taylorCenter: store.taylorCenter,
           taylorResult: store.taylorResult,
           taylorPrevResult: store.taylorPrevResult,
@@ -334,8 +340,8 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
       }
     }
 
-    // 泰勒展开模式：点击展开中心竖线或手柄附近可直接左右拖动 x0
-    if (store.mode === 'taylor' && e.button === 0 && store.toolMode !== 'draw') {
+    // 泰勒图层开启时：点击展开中心竖线或手柄附近可直接左右拖动 x0
+    if (store.showTaylorOnGraph && e.button === 0 && store.toolMode !== 'draw') {
       const px0 = worldToScreen(store.taylorCenter, 0, vp, w, h).x;
       if (Math.abs(px - px0) < 22) {
         dragStateRef.current.kind = 'taylorCenter';
@@ -344,12 +350,18 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
     }
 
     // 切线 / 高阶导数探针模式点击画布可直接拖动探针 x
-    if (store.mode === 'derivative' && (store.toolMode === 'tangent' || store.toolMode === 'pan')) {
+    if (
+      (store.mode === 'derivative' || store.showHigherDerivativesOnGraph || store.showTangentOverlay) &&
+      (store.toolMode === 'tangent' || store.toolMode === 'pan')
+    ) {
       const wp = screenToWorld(px, py, vp, w, h);
       if (e.button === 0 && !e.altKey) {
         const curPt = worldToScreen(store.tangentX, 0, vp, w, h);
         const hitRadius = store.derivativeSubView === 'higher' ? 22 : 26;
-        if ((store.toolMode === 'tangent' || store.derivativeSubView === 'higher') && Math.abs(px - curPt.x) < hitRadius) {
+        if (
+          (store.toolMode === 'tangent' || store.showHigherDerivativesOnGraph || store.showTangentOverlay) &&
+          Math.abs(px - curPt.x) < hitRadius
+        ) {
           dragStateRef.current.kind = 'tangent';
           return;
         }

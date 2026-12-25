@@ -1,7 +1,17 @@
-import type { TaylorResult, TaylorTerm } from '../types/calculus';
+import type { TaylorCurveItem, TaylorResult, TaylorTerm } from '../types/calculus';
 import { differentiateWithAbs } from './derivative';
 import { compileExpression } from './expression';
 import { formatNumber, toLatex } from './symbolic';
+
+/** 泰勒多阶同图对比稳定青绿阶梯配色（最高阶/唯一阶固定使用主青翠色 #2dd4bf） */
+export const TAYLOR_ORDER_COLORS = [
+  '#2dd4bf', // 主青翠
+  '#22d3ee', // 青蓝
+  '#34d399', // 翡翠
+  '#a3e635', // 青柠
+  '#67e8f9', // 冰青
+  '#5eead4', // 薄荷
+];
 
 /** 符号求导表达式最大允许长度（防止高阶膨胀卡死主线程） */
 const MAX_SYMBOLIC_EXPR_LEN = 1800;
@@ -81,7 +91,7 @@ function formatTaylorCoefficient(
     if (rd === 1) {
       return { coef: rn, text: String(rn), latex: String(rn), isRational: true };
     }
-    if (rd <= 5000000) {
+    if (rd <= 1_000_000_000) {
       const signStr = rn < 0 ? '-' : '';
       return {
         coef: rn / rd,
@@ -185,10 +195,10 @@ function hasSharpCuspAtCenter(evalFn: (x: number) => number, x0: number): boolea
 }
 
 /**
- * 计算函数在指定展开中心 x0 的泰勒展开多项式（0 ~ 10 阶）
+ * 计算函数在指定展开中心 x0 的泰勒展开多项式（0 ~ 12 阶）
  */
 export function computeTaylorExpansion(rawExpr: string, center = 0, order = 5): TaylorResult {
-  const safeOrder = Math.max(0, Math.min(10, Math.round(order)));
+  const safeOrder = Math.max(0, Math.min(12, Math.round(order)));
   const safeCenter = Number.isFinite(center) ? center : 0;
   const sourceLatex = toLatex(rawExpr);
 
@@ -319,57 +329,8 @@ export function computeTaylorExpansion(rawExpr: string, center = 0, order = 5): 
   }
 
   const nonZeroTerms = terms.filter((t) => Math.abs(t.coefficient) >= 1e-11);
-
-  // 组装完整多项式表达式与 LaTeX
-  let polynomialLatex = '0';
-  let polynomialExpression = '0';
-  if (nonZeroTerms.length > 0) {
-    const latexParts: string[] = [];
-    const exprParts: string[] = [];
-    nonZeroTerms.forEach((t, idx) => {
-      const isNeg = t.coefficient < 0;
-      const absCoef = Math.abs(t.coefficient);
-      const absLatexCoef = t.coefficientLatex.startsWith('-') ? t.coefficientLatex.slice(1) : t.coefficientLatex;
-      const absExprCoef = t.coefficientText.startsWith('-') ? t.coefficientText.slice(1) : t.coefficientText;
-      const power = formatPowerFactor(safeCenter, t.order);
-
-      let pieceLatex: string;
-      let pieceExpr: string;
-      if (t.order === 0) {
-        pieceLatex = absLatexCoef;
-        pieceExpr = absExprCoef;
-      } else if (Math.abs(absCoef - 1) < 1e-11) {
-        pieceLatex = power.latex;
-        pieceExpr = power.expr;
-      } else {
-        pieceLatex = `${absLatexCoef}${power.latex}`;
-        pieceExpr = `(${absExprCoef})*${power.expr}`;
-      }
-
-      if (idx === 0) {
-        latexParts.push(isNeg ? `-${pieceLatex}` : pieceLatex);
-        exprParts.push(isNeg ? `-${pieceExpr}` : pieceExpr);
-      } else {
-        latexParts.push(isNeg ? `- ${pieceLatex}` : `+ ${pieceLatex}`);
-        exprParts.push(isNeg ? `- ${pieceExpr}` : `+ ${pieceExpr}`);
-      }
-    });
-    polynomialLatex = latexParts.join(' ');
-    polynomialExpression = exprParts.join(' ');
-  }
-
-  // 在 [x0 - 1, x0 + 1] 区间抽样 41 点估算最大逼近误差
-  let maxErr = 0;
-  let validSamples = 0;
-  for (let i = 0; i <= 40; i++) {
-    const x = safeCenter - 1 + (2 * i) / 40;
-    const fx = compiled.evaluate(x);
-    const tx = evaluateTaylorPolynomial(coefficients, safeCenter, x);
-    if (Number.isFinite(fx) && Number.isFinite(tx)) {
-      maxErr = Math.max(maxErr, Math.abs(fx - tx));
-      validSamples++;
-    }
-  }
+  const { polynomialLatex, polynomialExpression } = buildPolynomialStrings(nonZeroTerms, safeCenter);
+  const maxErr = estimateMaxErrorNearCenter(compiled.evaluate, coefficients, safeCenter);
 
   return {
     sourceExpression: rawExpr,
@@ -385,6 +346,141 @@ export function computeTaylorExpansion(rawExpr: string, center = 0, order = 5): 
     note: usedNumericFallback
       ? `第 ${symbolicFailedAt} 阶起符号表达式较长，已自动切换为高精度数值差分求导。`
       : undefined,
-    maxErrorNearCenter: validSamples > 0 ? maxErr : NaN,
+    maxErrorNearCenter: maxErr,
   };
+}
+
+/**
+ * 由非零泰勒项组装可编译表达式与 LaTeX 字符串
+ */
+function buildPolynomialStrings(
+  nonZeroTerms: TaylorTerm[],
+  center: number,
+): { polynomialLatex: string; polynomialExpression: string } {
+  if (nonZeroTerms.length === 0) {
+    return { polynomialLatex: '0', polynomialExpression: '0' };
+  }
+  const latexParts: string[] = [];
+  const exprParts: string[] = [];
+  nonZeroTerms.forEach((t, idx) => {
+    const isNeg = t.coefficient < 0;
+    const absCoef = Math.abs(t.coefficient);
+    const absLatexCoef = t.coefficientLatex.startsWith('-') ? t.coefficientLatex.slice(1) : t.coefficientLatex;
+    const absExprCoef = t.coefficientText.startsWith('-') ? t.coefficientText.slice(1) : t.coefficientText;
+    const power = formatPowerFactor(center, t.order);
+
+    let pieceLatex: string;
+    let pieceExpr: string;
+    if (t.order === 0) {
+      pieceLatex = absLatexCoef;
+      pieceExpr = absExprCoef;
+    } else if (Math.abs(absCoef - 1) < 1e-11) {
+      pieceLatex = power.latex;
+      pieceExpr = power.expr;
+    } else {
+      pieceLatex = `${absLatexCoef}${power.latex}`;
+      pieceExpr = `(${absExprCoef})*${power.expr}`;
+    }
+
+    if (idx === 0) {
+      latexParts.push(isNeg ? `-${pieceLatex}` : pieceLatex);
+      exprParts.push(isNeg ? `-${pieceExpr}` : pieceExpr);
+    } else {
+      latexParts.push(isNeg ? `- ${pieceLatex}` : `+ ${pieceLatex}`);
+      exprParts.push(isNeg ? `- ${pieceExpr}` : `+ ${pieceExpr}`);
+    }
+  });
+  return {
+    polynomialLatex: latexParts.join(' '),
+    polynomialExpression: exprParts.join(' '),
+  };
+}
+
+/**
+ * 估算泰勒多项式在 [x0 - 1, x0 + 1] 区间上的最大逼近误差（41 点抽样）
+ */
+function estimateMaxErrorNearCenter(
+  evalFn: (x: number) => number,
+  coefficients: number[],
+  center: number,
+): number {
+  let maxErr = 0;
+  let validSamples = 0;
+  for (let i = 0; i <= 40; i++) {
+    const x = center - 1 + (2 * i) / 40;
+    const fx = evalFn(x);
+    const tx = evaluateTaylorPolynomial(coefficients, center, x);
+    if (Number.isFinite(fx) && Number.isFinite(tx)) {
+      maxErr = Math.max(maxErr, Math.abs(fx - tx));
+      validSamples++;
+    }
+  }
+  return validSamples > 0 ? maxErr : NaN;
+}
+
+/**
+ * 从高阶泰勒展开结果中切片出目标阶次的结果（避免重复符号求导）
+ */
+export function sliceTaylorResult(fullRes: TaylorResult, targetOrder: number): TaylorResult {
+  const safeTarget = Math.max(0, Math.min(fullRes.order, Math.round(targetOrder)));
+  if (!fullRes.isValidAtCenter) {
+    return { ...fullRes, order: safeTarget };
+  }
+  const terms = fullRes.terms.slice(0, safeTarget + 1);
+  const coefficients = fullRes.coefficients.slice(0, safeTarget + 1);
+  const nonZeroTerms = terms.filter((t) => Math.abs(t.coefficient) >= 1e-11);
+  const { polynomialLatex, polynomialExpression } = buildPolynomialStrings(nonZeroTerms, fullRes.center);
+  const compiled = compileExpression(fullRes.sourceExpression);
+  const maxErr = compiled.error
+    ? NaN
+    : estimateMaxErrorNearCenter(compiled.evaluate, coefficients, fullRes.center);
+
+  return {
+    sourceExpression: fullRes.sourceExpression,
+    sourceLatex: fullRes.sourceLatex,
+    center: fullRes.center,
+    order: safeTarget,
+    terms,
+    nonZeroTerms,
+    coefficients,
+    polynomialExpression,
+    polynomialLatex,
+    isValidAtCenter: true,
+    note: fullRes.note,
+    maxErrorNearCenter: maxErr,
+  };
+}
+
+/**
+ * 一次符号求导并切片生成多阶泰勒对比曲线列表（供同屏多阶对比渲染）
+ */
+export function computeTaylorMultiOrders(
+  rawExpr: string,
+  center: number,
+  orders: number[],
+): TaylorCurveItem[] {
+  const normalizedOrders = Array.from(
+    new Set(
+      orders
+        .map((n) => Math.round(n))
+        .filter((n) => Number.isFinite(n) && n >= 0 && n <= 12),
+    ),
+  ).sort((a, b) => a - b);
+
+  if (normalizedOrders.length === 0) return [];
+  const maxOrder = normalizedOrders[normalizedOrders.length - 1];
+  const fullRes = computeTaylorExpansion(rawExpr, center, maxOrder);
+
+  return normalizedOrders.map((ord, idx) => {
+    const isHighest = ord === maxOrder;
+    // 最高阶/唯一阶固定分配主青翠色 #2dd4bf，其余对比阶循环分配阶梯青绿系
+    const color = isHighest
+      ? TAYLOR_ORDER_COLORS[0]
+      : TAYLOR_ORDER_COLORS[(idx % (TAYLOR_ORDER_COLORS.length - 1)) + 1];
+    return {
+      order: ord,
+      color,
+      result: ord === maxOrder ? fullRes : sliceTaylorResult(fullRes, ord),
+    };
+  });
 }

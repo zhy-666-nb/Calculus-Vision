@@ -128,6 +128,12 @@ export interface TaylorResult {
   maxErrorNearCenter: number;
 }
 
+export interface TaylorCurveItem {
+  order: number;
+  color: string;
+  result: TaylorResult;
+}
+
 export interface IndefiniteIntegralResult {
   sourceExpression: string;
   sourceLatex: string;

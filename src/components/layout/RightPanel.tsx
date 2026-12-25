@@ -1,12 +1,105 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, CheckCircle2, ChevronDown, Eye, EyeOff, Minus, Plus, Sparkles, AlertTriangle, X } from 'lucide-react';
+import { Check, CheckCircle2, ChevronDown, Eye, EyeOff, Sparkles, AlertTriangle, X } from 'lucide-react';
 import { useLabStore } from '../../store/useLabStore';
 import { useResizablePanel } from '../../hooks/useResizablePanel';
 import { MathExpressionInput } from '../common/MathExpressionInput';
 import { MathTex } from '../common/MathTex';
 import { compileExpression } from '../../math/expression';
+import { HIGHER_DERIVATIVE_COLORS } from '../../math/derivative';
 import { formatNumber } from '../../math/symbolic';
+import { TAYLOR_ORDER_COLORS } from '../../math/taylor';
+
+/**
+ * 跨模式「同图显示」单行胶囊开关条：自由组合原函数、自选导数阶、自选泰勒阶与切线
+ */
+function OverlayToggleBar() {
+  const functions = useLabStore((s) => s.functions);
+  const activeFunctionId = useLabStore((s) => s.activeFunctionId);
+  const toggleFunctionVisible = useLabStore((s) => s.toggleFunctionVisible);
+  const showHigher = useLabStore((s) => s.showHigherDerivativesOnGraph);
+  const selectedDerivOrders = useLabStore((s) => s.selectedDerivativeOrders);
+  const setShowHigher = useLabStore((s) => s.setShowHigherDerivativesOnGraph);
+  const showTaylor = useLabStore((s) => s.showTaylorOnGraph);
+  const selectedTaylorOrders = useLabStore((s) => s.selectedTaylorOrders);
+  const setShowTaylor = useLabStore((s) => s.setShowTaylorOnGraph);
+  const showTangent = useLabStore((s) => s.showTangentOverlay);
+  const setShowTangent = useLabStore((s) => s.setShowTangentOverlay);
+  const clearOverlayLayers = useLabStore((s) => s.clearOverlayLayers);
+
+  const activeFn = functions.find((f) => f.id === activeFunctionId) ?? functions[0];
+  const primaryVisible = Boolean(activeFn?.visible);
+  const hasAnyOverlay = showHigher || showTaylor || showTangent;
+
+  return (
+    <div
+      data-testid="overlay-toggle-bar"
+      className="flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-black/25 p-1.5 text-[10px]"
+    >
+      <span className="px-1 text-[9px] text-slate-500">同图</span>
+      <button
+        type="button"
+        data-testid="overlay-toggle-primary"
+        disabled={!activeFn}
+        onClick={() => activeFn && toggleFunctionVisible(activeFn.id)}
+        className={`rounded-full border px-2 py-0.5 font-medium transition disabled:opacity-35 ${
+          primaryVisible
+            ? 'border-sky-400/50 bg-sky-500/20 text-sky-100'
+            : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-slate-200'
+        }`}
+      >
+        原函数
+      </button>
+      <button
+        type="button"
+        data-testid="overlay-toggle-deriv"
+        onClick={() => setShowHigher(!showHigher)}
+        className={`rounded-full border px-2 py-0.5 font-medium transition ${
+          showHigher
+            ? 'border-purple-400/55 bg-purple-500/22 text-purple-100'
+            : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-slate-200'
+        }`}
+      >
+        导数{selectedDerivOrders.length > 0 ? ` (${selectedDerivOrders.length})` : ''}
+      </button>
+      <button
+        type="button"
+        data-testid="overlay-toggle-taylor"
+        onClick={() => setShowTaylor(!showTaylor)}
+        className={`rounded-full border px-2 py-0.5 font-medium transition ${
+          showTaylor
+            ? 'border-teal-400/55 bg-teal-500/22 text-teal-100'
+            : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-slate-200'
+        }`}
+      >
+        泰勒{selectedTaylorOrders.length > 0 ? ` (${selectedTaylorOrders.length})` : ''}
+      </button>
+      <button
+        type="button"
+        data-testid="overlay-toggle-tangent"
+        onClick={() => setShowTangent(!showTangent)}
+        className={`rounded-full border px-2 py-0.5 font-medium transition ${
+          showTangent
+            ? 'border-amber-400/50 bg-amber-500/20 text-amber-100'
+            : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-slate-200'
+        }`}
+      >
+        切线
+      </button>
+      {hasAnyOverlay && (
+        <button
+          type="button"
+          data-testid="overlay-clear-all"
+          onClick={clearOverlayLayers}
+          className="ml-auto rounded-full p-0.5 text-slate-400 transition hover:bg-white/10 hover:text-rose-200"
+          title="关闭全部叠加图层"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      )}
+    </div>
+  );
+}
 
 /**
  * 右侧可折叠面板：随当前实验室模式动态渲染公式、推导步骤与精准参数调节
@@ -37,22 +130,31 @@ export function RightPanel() {
   const setTangentX = useLabStore((s) => s.setTangentX);
   const setSecantDx = useLabStore((s) => s.setSecantDx);
   const setShowDerivativeTrace = useLabStore((s) => s.setShowDerivativeTrace);
-  const higherDerivativeMaxOrder = useLabStore((s) => s.higherDerivativeMaxOrder);
+  const showHigherDerivativesOnGraph = useLabStore((s) => s.showHigherDerivativesOnGraph);
+  const selectedDerivativeOrders = useLabStore((s) => s.selectedDerivativeOrders);
   const higherDerivatives = useLabStore((s) => s.higherDerivatives);
   const hiddenDerivativeOrders = useLabStore((s) => s.hiddenDerivativeOrders);
   const focusedDerivativeOrder = useLabStore((s) => s.focusedDerivativeOrder);
-  const setHigherDerivativeMaxOrder = useLabStore((s) => s.setHigherDerivativeMaxOrder);
+  const toggleDerivativeOrderSelection = useLabStore((s) => s.toggleDerivativeOrderSelection);
+  const setSelectedDerivativeOrders = useLabStore((s) => s.setSelectedDerivativeOrders);
   const toggleDerivativeOrderVisible = useLabStore((s) => s.toggleDerivativeOrderVisible);
   const setFocusedDerivativeOrder = useLabStore((s) => s.setFocusedDerivativeOrder);
 
   // 泰勒展开
+  const showTaylorOnGraph = useLabStore((s) => s.showTaylorOnGraph);
+  const showTangentOverlay = useLabStore((s) => s.showTangentOverlay);
+  const selectedTaylorOrders = useLabStore((s) => s.selectedTaylorOrders);
+  const taylorCurves = useLabStore((s) => s.taylorCurves);
+  const focusedTaylorOrder = useLabStore((s) => s.focusedTaylorOrder);
+  const toggleTaylorOrderSelection = useLabStore((s) => s.toggleTaylorOrderSelection);
+  const setSelectedTaylorOrders = useLabStore((s) => s.setSelectedTaylorOrders);
+  const setFocusedTaylorOrder = useLabStore((s) => s.setFocusedTaylorOrder);
   const taylorCenter = useLabStore((s) => s.taylorCenter);
   const taylorOrder = useLabStore((s) => s.taylorOrder);
   const taylorResult = useLabStore((s) => s.taylorResult);
   const showTaylorErrorBand = useLabStore((s) => s.showTaylorErrorBand);
   const showTaylorPrevOrder = useLabStore((s) => s.showTaylorPrevOrder);
   const setTaylorCenter = useLabStore((s) => s.setTaylorCenter);
-  const setTaylorOrder = useLabStore((s) => s.setTaylorOrder);
   const setShowTaylorErrorBand = useLabStore((s) => s.setShowTaylorErrorBand);
   const setShowTaylorPrevOrder = useLabStore((s) => s.setShowTaylorPrevOrder);
   const updateFunctionExpression = useLabStore((s) => s.updateFunctionExpression);
@@ -172,6 +274,7 @@ export function RightPanel() {
             {/* =============== 探索与拟合模式 =============== */}
             {mode === 'explore' && (
               <>
+                {(showHigherDerivativesOnGraph || showTaylorOnGraph || showTangentOverlay) && <OverlayToggleBar />}
                 <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
                   <div className="mb-1 text-[10px] text-slate-400">当前激活函数</div>
                   {activeFn ? (
@@ -282,6 +385,7 @@ export function RightPanel() {
             {/* =============== 求导与切线动画 / 高阶导数模式 =============== */}
             {mode === 'derivative' && (
               <>
+                <OverlayToggleBar />
                 {/* 极简双页签切换：保持界面清爽克制 */}
                 <div className="flex rounded-xl border border-white/10 bg-black/25 p-0.5 text-[11px]">
                   <button
@@ -405,29 +509,63 @@ export function RightPanel() {
                   </>
                 ) : (
                   <>
-                    {/* 高阶导数控制：最高阶数与探针位置 */}
+                    {/* 高阶导数自由选阶（1~8 阶可多选）与探针位置 */}
                     <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2.5">
                       <div>
                         <div className="mb-1.5 flex items-center justify-between text-[10px] text-slate-400">
-                          <span>展开最高阶数</span>
-                          <span className="text-slate-500">点击单阶行可聚焦降噪</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          {[2, 3, 4, 5, 6].map((ord) => (
+                          <span>自选导数阶次（可多选）</span>
+                          <div className="flex items-center gap-1">
                             <button
-                              key={ord}
                               type="button"
-                              data-testid={`higher-max-${ord}`}
-                              onClick={() => setHigherDerivativeMaxOrder(ord)}
-                              className={`flex-1 rounded-lg border py-1 text-[11px] font-medium transition ${
-                                higherDerivativeMaxOrder === ord
-                                  ? 'border-purple-400/50 bg-purple-500/20 text-purple-100'
-                                  : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
-                              }`}
+                              onClick={() => setSelectedDerivativeOrders([1, 2, 3])}
+                              className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-300 hover:bg-white/10"
                             >
-                              {ord}阶
+                              1-3阶
                             </button>
-                          ))}
+                            <button
+                              type="button"
+                              onClick={() => setSelectedDerivativeOrders([])}
+                              className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-400 hover:bg-white/10 hover:text-rose-200"
+                            >
+                              全清
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {[1, 2, 3, 4, 5, 6, 7, 8].map((ord) => {
+                            const selected = selectedDerivativeOrders.includes(ord);
+                            const chipColor = HIGHER_DERIVATIVE_COLORS[(ord - 1) % HIGHER_DERIVATIVE_COLORS.length];
+                            return (
+                              <button
+                                key={ord}
+                                type="button"
+                                data-testid={`higher-order-chip-${ord}`}
+                                onClick={() => toggleDerivativeOrderSelection(ord)}
+                                style={
+                                  selected
+                                    ? {
+                                        borderColor: `${chipColor}99`,
+                                        backgroundColor: `${chipColor}26`,
+                                        color: '#f8fafc',
+                                      }
+                                    : undefined
+                                }
+                                className={`flex items-center justify-center gap-1 rounded-lg border py-1 text-[11px] font-medium transition ${
+                                  selected
+                                    ? 'shadow-[0_0_8px_rgba(168,85,247,0.18)]'
+                                    : 'border-white/10 bg-white/[0.03] text-slate-400 hover:border-white/25 hover:text-slate-200'
+                                }`}
+                              >
+                                {selected && (
+                                  <span
+                                    className="h-1.5 w-1.5 rounded-full"
+                                    style={{ backgroundColor: chipColor, boxShadow: `0 0 5px ${chipColor}` }}
+                                  />
+                                )}
+                                <span>{ord}阶</span>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                       <div>
@@ -447,14 +585,18 @@ export function RightPanel() {
                       </div>
                     </div>
 
-                    {/* 阶梯导数列表 */}
-                    {higherDerivatives.length === 0 ? (
+                    {/* 仅渲染已选中的阶梯导数列表 */}
+                    {selectedDerivativeOrders.length === 0 || higherDerivatives.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-white/12 p-4 text-center text-[11px] text-slate-400">
-                        请先在左侧输入或选中一个有效的初等函数
+                        {selectedDerivativeOrders.length === 0
+                          ? '请点击上方任意阶次芯片（可多选组合同图对比）'
+                          : '请先在左侧输入或选中一个有效的初等函数'}
                       </div>
                     ) : (
                       <div className="flex flex-col gap-1.5">
-                        {higherDerivatives.map((item) => {
+                        {higherDerivatives
+                          .filter((item) => selectedDerivativeOrders.includes(item.order))
+                          .map((item) => {
                           const isHidden = hiddenDerivativeOrders.includes(item.order);
                           const isFocused = focusedDerivativeOrder === item.order;
                           const valAtProbe = !item.error && item.expression
@@ -546,6 +688,7 @@ export function RightPanel() {
             {/* =============== 泰勒展开与局部逼近模式 =============== */}
             {mode === 'taylor' && (
               <>
+                <OverlayToggleBar />
                 <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2.5">
                   {/* 经典示例一行快捷切换 */}
                   <div>
@@ -575,6 +718,68 @@ export function RightPanel() {
                           {ex.label}
                         </button>
                       ))}
+                    </div>
+                  </div>
+
+                  {/* 自选泰勒阶次（0~12 阶可多选同图对比） */}
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-1 text-[10px] text-slate-400">
+                      <span>自选阶次（可多选对比）</span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          data-testid="taylor-combo-odd"
+                          onClick={() => setSelectedTaylorOrders([1, 3, 5])}
+                          className="rounded border border-teal-400/30 bg-teal-500/10 px-1.5 py-0.5 text-[9px] text-teal-200 hover:bg-teal-500/20"
+                        >
+                          奇阶 1·3·5
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTaylorOrders([1, 2, 3])}
+                          className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-300 hover:bg-white/10"
+                        >
+                          前3阶
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTaylorOrders([taylorOrder || 5])}
+                          className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-300 hover:bg-white/10"
+                        >
+                          仅单阶
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-7 gap-1">
+                      {Array.from({ length: 13 }, (_, ord) => {
+                        const selected = selectedTaylorOrders.includes(ord);
+                        const curve = taylorCurves.find((c) => c.order === ord);
+                        const chipColor = curve?.color ?? TAYLOR_ORDER_COLORS[0];
+                        return (
+                          <button
+                            key={ord}
+                            type="button"
+                            data-testid={`taylor-order-chip-${ord}`}
+                            onClick={() => toggleTaylorOrderSelection(ord)}
+                            style={
+                              selected
+                                ? {
+                                    borderColor: `${chipColor}aa`,
+                                    backgroundColor: `${chipColor}28`,
+                                    color: '#f8fafc',
+                                  }
+                                : undefined
+                            }
+                            className={`rounded-lg border py-1 font-mono text-[10px] font-medium transition ${
+                              selected
+                                ? 'shadow-[0_0_8px_rgba(45,212,191,0.2)]'
+                                : 'border-white/10 bg-white/[0.03] text-slate-400 hover:border-white/25 hover:text-slate-200'
+                            }`}
+                          >
+                            {ord}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -625,51 +830,9 @@ export function RightPanel() {
                     />
                   </div>
 
-                  {/* 展开阶数 n */}
-                  <div>
-                    <div className="mb-1 flex items-center justify-between text-[11px]">
-                      <span className="text-slate-400">展开阶数 n（0 ~ 10）</span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setTaylorOrder(taylorOrder - 1)}
-                          disabled={taylorOrder <= 0}
-                          className="flex h-5 w-5 items-center justify-center rounded border border-white/12 bg-white/5 text-slate-300 hover:bg-white/10 disabled:opacity-35"
-                          title="降低一阶"
-                        >
-                          <Minus className="h-3 w-3" />
-                        </button>
-                        <span
-                          data-testid="taylor-order-value"
-                          className="w-6 text-center font-mono text-xs font-semibold text-teal-200"
-                        >
-                          {taylorOrder}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setTaylorOrder(taylorOrder + 1)}
-                          disabled={taylorOrder >= 10}
-                          className="flex h-5 w-5 items-center justify-center rounded border border-white/12 bg-white/5 text-slate-300 hover:bg-white/10 disabled:opacity-35"
-                          title="提高一阶"
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={10}
-                      step={1}
-                      value={taylorOrder}
-                      onChange={(e) => setTaylorOrder(Number(e.target.value))}
-                      className="cv-slider"
-                    />
-                  </div>
-
                   <div className="flex flex-col gap-1.5 pt-0.5 text-[11px] text-slate-300">
                     <label className="flex items-center justify-between cursor-pointer">
-                      <span>显示余项误差带</span>
+                      <span>显示主阶余项误差带</span>
                       <input
                         type="checkbox"
                         checked={showTaylorErrorBand}
@@ -677,15 +840,17 @@ export function RightPanel() {
                         className="accent-teal-400"
                       />
                     </label>
-                    <label className="flex items-center justify-between cursor-pointer">
-                      <span>对比上一阶 Tₙ₋₁（虚线）</span>
-                      <input
-                        type="checkbox"
-                        checked={showTaylorPrevOrder}
-                        onChange={(e) => setShowTaylorPrevOrder(e.target.checked)}
-                        className="accent-teal-400"
-                      />
-                    </label>
+                    {selectedTaylorOrders.length === 1 && (
+                      <label className="flex items-center justify-between cursor-pointer">
+                        <span>对比上一阶 Tₙ₋₁（虚线）</span>
+                        <input
+                          type="checkbox"
+                          checked={showTaylorPrevOrder}
+                          onChange={(e) => setShowTaylorPrevOrder(e.target.checked)}
+                          className="accent-teal-400"
+                        />
+                      </label>
+                    )}
                   </div>
                 </div>
 
@@ -702,8 +867,33 @@ export function RightPanel() {
                   ) : (
                     <>
                       <div className="rounded-xl border border-teal-400/35 bg-teal-500/10 p-3">
+                        {/* 多选时提供详情阶次快速切换并同步聚焦曲线 */}
+                        {taylorCurves.length > 1 && (
+                          <div className="mb-2 flex flex-wrap items-center gap-1 border-b border-white/10 pb-2">
+                            <span className="mr-0.5 text-[9px] text-slate-400">聚焦详情:</span>
+                            {taylorCurves.map((c) => {
+                              const isCurrent = taylorResult.order === c.order;
+                              const isFocused = focusedTaylorOrder === c.order;
+                              return (
+                                <button
+                                  key={c.order}
+                                  type="button"
+                                  onClick={() => setFocusedTaylorOrder(c.order)}
+                                  style={
+                                    isCurrent || isFocused
+                                      ? { borderColor: `${c.color}aa`, backgroundColor: `${c.color}2a`, color: '#f8fafc' }
+                                      : undefined
+                                  }
+                                  className="rounded-full border border-white/12 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-slate-300 transition hover:text-white"
+                                >
+                                  T{c.order}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                         <div className="mb-1 flex items-center justify-between text-[10px] text-teal-200">
-                          <span>{taylorResult.order} 阶泰勒多项式</span>
+                          <span data-testid="taylor-order-value">{taylorResult.order} 阶泰勒多项式</span>
                           {Number.isFinite(taylorResult.maxErrorNearCenter) && (
                             <span className="font-mono text-slate-300">
                               ±1 误差 {taylorResult.maxErrorNearCenter < 1e-3
@@ -753,7 +943,7 @@ export function RightPanel() {
                   )
                 ) : (
                   <div className="rounded-xl border border-dashed border-white/12 p-4 text-center text-[11px] text-slate-400">
-                    请先输入函数或点击上方经典示例开始泰勒展开
+                    请点击上方阶次芯片（0~12）或经典示例开始泰勒展开
                   </div>
                 )}
               </>

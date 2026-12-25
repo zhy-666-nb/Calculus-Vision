@@ -18,6 +18,7 @@ import type {
   RiemannMethod,
   RiemannResult,
   SavedExperiment,
+  TaylorCurveItem,
   TaylorResult,
   ToolMode,
   Viewport2D,
@@ -26,7 +27,7 @@ import { computeDerivative, computeHigherDerivatives } from '../math/derivative'
 import { compileExpression } from '../math/expression';
 import { computeIndefiniteIntegral } from '../math/integral';
 import { toLatex } from '../math/symbolic';
-import { computeTaylorExpansion } from '../math/taylor';
+import { computeTaylorExpansion, computeTaylorMultiOrders, sliceTaylorResult } from '../math/taylor';
 import { computeRevolutionAsync, computeRiemannAsync, fitCurveAsync } from '../workers/mathWorkerClient';
 
 const STORAGE_KEY = 'calculus_vision_experiments_v1';
@@ -113,12 +114,19 @@ export interface LabStoreState {
   secantDx: number;
   isTangentAnimating: boolean;
   showDerivativeTrace: boolean;
+  showTangentOverlay: boolean;
+  showHigherDerivativesOnGraph: boolean;
+  selectedDerivativeOrders: number[];
   higherDerivativeMaxOrder: number;
   higherDerivatives: HigherDerivativeItem[];
   hiddenDerivativeOrders: number[];
   focusedDerivativeOrder: number | null;
 
   // 泰勒展开与局部逼近
+  showTaylorOnGraph: boolean;
+  selectedTaylorOrders: number[];
+  taylorCurves: TaylorCurveItem[];
+  focusedTaylorOrder: number | null;
   taylorCenter: number;
   taylorOrder: number;
   taylorResult: TaylorResult | null;
@@ -203,19 +211,28 @@ export interface LabStoreState {
   setSecantDx: (dx: number) => void;
   setTangentAnimating: (running: boolean) => void;
   setShowDerivativeTrace: (show: boolean) => void;
+  setShowTangentOverlay: (show: boolean) => void;
   setDerivativeSubView: (view: DerivativeSubView) => void;
+  setShowHigherDerivativesOnGraph: (show: boolean) => void;
+  toggleDerivativeOrderSelection: (order: number) => void;
+  setSelectedDerivativeOrders: (orders: number[]) => void;
   setHigherDerivativeMaxOrder: (n: number) => void;
   toggleDerivativeOrderVisible: (order: number) => void;
   setFocusedDerivativeOrder: (order: number | null) => void;
   refreshHigherDerivatives: () => void;
 
   // 泰勒展开
+  setShowTaylorOnGraph: (show: boolean) => void;
+  toggleTaylorOrderSelection: (order: number) => void;
+  setSelectedTaylorOrders: (orders: number[]) => void;
+  setFocusedTaylorOrder: (order: number | null) => void;
   setTaylorCenter: (x0: number) => void;
   setTaylorOrder: (n: number) => void;
   setShowTaylorErrorBand: (show: boolean) => void;
   setShowTaylorPrevOrder: (show: boolean) => void;
   setTaylorAnimating: (running: boolean) => void;
   refreshTaylor: () => void;
+  clearOverlayLayers: () => void;
 
   // 不定积分
   runIndefiniteIntegral: (sourceId?: string, order?: number) => void;
@@ -312,11 +329,18 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
   secantDx: 1.4,
   isTangentAnimating: false,
   showDerivativeTrace: true,
+  showTangentOverlay: false,
+  showHigherDerivativesOnGraph: false,
+  selectedDerivativeOrders: [1, 2, 3],
   higherDerivativeMaxOrder: 3,
   higherDerivatives: [],
   hiddenDerivativeOrders: [],
   focusedDerivativeOrder: null,
 
+  showTaylorOnGraph: false,
+  selectedTaylorOrders: [5],
+  taylorCurves: [],
+  focusedTaylorOrder: null,
   taylorCenter: 0,
   taylorOrder: 5,
   taylorResult: null,
@@ -386,12 +410,19 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
     } else if (mode === 'derivative') {
       set({ toolMode: 'tangent' });
       if (get().derivativeSubView === 'higher') {
+        if (get().selectedDerivativeOrders.length === 0) {
+          set({ selectedDerivativeOrders: [1, 2, 3], higherDerivativeMaxOrder: 3 });
+        }
+        set({ showHigherDerivativesOnGraph: true });
         get().refreshHigherDerivatives();
       } else if (!get().derivativeResult) {
         get().runDerivative(get().activeFunctionId, 1);
       }
     } else if (mode === 'taylor') {
-      set({ toolMode: 'pan' });
+      set({ toolMode: 'pan', showTaylorOnGraph: true });
+      if (get().selectedTaylorOrders.length === 0) {
+        set({ selectedTaylorOrders: [get().taylorOrder] });
+      }
       get().refreshTaylor();
     } else if (mode === 'integral') {
       if (!get().integralResult) get().runIndefiniteIntegral(get().activeFunctionId, 1);
@@ -509,8 +540,10 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
       ].slice(0, 40),
     }));
     if (get().mode === 'riemann') void get().refreshRiemann();
-    else if (get().mode === 'taylor') get().refreshTaylor();
-    else if (get().mode === 'derivative' && get().derivativeSubView === 'higher') get().refreshHigherDerivatives();
+    if (get().showTaylorOnGraph || get().mode === 'taylor') get().refreshTaylor();
+    if (get().showHigherDerivativesOnGraph || (get().mode === 'derivative' && get().derivativeSubView === 'higher')) {
+      get().refreshHigherDerivatives();
+    }
     return item;
   },
 
@@ -535,8 +568,10 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
     }));
     if (id === get().activeFunctionId) {
       if (get().mode === 'riemann') void get().refreshRiemann();
-      else if (get().mode === 'taylor') get().refreshTaylor();
-      else if (get().mode === 'derivative' && get().derivativeSubView === 'higher') get().refreshHigherDerivatives();
+      if (get().showTaylorOnGraph || get().mode === 'taylor') get().refreshTaylor();
+      if (get().showHigherDerivativesOnGraph || (get().mode === 'derivative' && get().derivativeSubView === 'higher')) {
+        get().refreshHigherDerivatives();
+      }
     }
   },
 
@@ -553,6 +588,10 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
         activeFunctionId: '',
         derivativeResult: null,
         higherDerivatives: [],
+        showHigherDerivativesOnGraph: false,
+        showTaylorOnGraph: false,
+        showTangentOverlay: false,
+        taylorCurves: [],
         integralResult: null,
         riemannResult: null,
         taylorResult: null,
@@ -563,15 +602,19 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
     const nextActive = get().activeFunctionId === id ? remaining[0].id : get().activeFunctionId;
     set({ functions: remaining, activeFunctionId: nextActive });
     if (get().mode === 'riemann') void get().refreshRiemann();
-    else if (get().mode === 'taylor') get().refreshTaylor();
-    else if (get().mode === 'derivative' && get().derivativeSubView === 'higher') get().refreshHigherDerivatives();
+    if (get().showTaylorOnGraph || get().mode === 'taylor') get().refreshTaylor();
+    if (get().showHigherDerivativesOnGraph || (get().mode === 'derivative' && get().derivativeSubView === 'higher')) {
+      get().refreshHigherDerivatives();
+    }
   },
 
   setActiveFunctionId: (id) => {
     set({ activeFunctionId: id });
     if (get().mode === 'riemann') void get().refreshRiemann();
-    else if (get().mode === 'taylor') get().refreshTaylor();
-    else if (get().mode === 'derivative' && get().derivativeSubView === 'higher') get().refreshHigherDerivatives();
+    if (get().showTaylorOnGraph || get().mode === 'taylor') get().refreshTaylor();
+    if (get().showHigherDerivativesOnGraph || (get().mode === 'derivative' && get().derivativeSubView === 'higher')) {
+      get().refreshHigherDerivatives();
+    }
   },
 
   clearNonPrimaryFunctions: () => {
@@ -597,9 +640,14 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
       fitResult: null,
       isFitting: false,
       derivativeResult: null,
+      showTangentOverlay: false,
+      showHigherDerivativesOnGraph: false,
       higherDerivatives: [],
       hiddenDerivativeOrders: [],
       focusedDerivativeOrder: null,
+      showTaylorOnGraph: false,
+      taylorCurves: [],
+      focusedTaylorOrder: null,
       integralResult: null,
       riemannResult: null,
       taylorResult: null,
@@ -828,21 +876,89 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
   setSecantDx: (secantDx) => set({ secantDx: Math.max(0.005, Math.min(4, secantDx)) }),
   setTangentAnimating: (isTangentAnimating) => set({ isTangentAnimating, isPaused: false }),
   setShowDerivativeTrace: (showDerivativeTrace) => set({ showDerivativeTrace }),
+  setShowTangentOverlay: (showTangentOverlay) => set({ showTangentOverlay }),
 
   setDerivativeSubView: (derivativeSubView) => {
     set({ derivativeSubView });
     if (derivativeSubView === 'higher') {
+      if (get().selectedDerivativeOrders.length === 0) {
+        set({ selectedDerivativeOrders: [1, 2, 3], higherDerivativeMaxOrder: 3 });
+      }
+      set({ showHigherDerivativesOnGraph: true });
       get().refreshHigherDerivatives();
     }
   },
 
-  setHigherDerivativeMaxOrder: (n) => {
-    const safeN = Math.max(1, Math.min(6, Math.round(n)));
+  setShowHigherDerivativesOnGraph: (show) => {
+    if (show) {
+      const cur = get().selectedDerivativeOrders;
+      const nextOrders = cur.length > 0 ? cur : [1, 2, 3];
+      set({
+        showHigherDerivativesOnGraph: true,
+        selectedDerivativeOrders: nextOrders,
+        higherDerivativeMaxOrder: Math.max(...nextOrders),
+      });
+      get().refreshHigherDerivatives();
+    } else {
+      set({ showHigherDerivativesOnGraph: false, focusedDerivativeOrder: null });
+    }
+  },
+
+  toggleDerivativeOrderSelection: (order) => {
+    const safeOrder = Math.max(1, Math.min(8, Math.round(order)));
+    const cur = get().selectedDerivativeOrders;
+    const exists = cur.includes(safeOrder);
+    const next = exists
+      ? cur.filter((o) => o !== safeOrder)
+      : [...cur, safeOrder].sort((a, b) => a - b);
+
+    if (next.length === 0) {
+      set({
+        selectedDerivativeOrders: [],
+        showHigherDerivativesOnGraph: false,
+        focusedDerivativeOrder: null,
+        higherDerivatives: [],
+      });
+      return;
+    }
+
     set((s) => ({
-      higherDerivativeMaxOrder: safeN,
-      focusedDerivativeOrder: s.focusedDerivativeOrder && s.focusedDerivativeOrder > safeN ? null : s.focusedDerivativeOrder,
+      selectedDerivativeOrders: next,
+      showHigherDerivativesOnGraph: true,
+      higherDerivativeMaxOrder: Math.max(...next),
+      hiddenDerivativeOrders: s.hiddenDerivativeOrders.filter((o) => o !== safeOrder),
+      focusedDerivativeOrder: exists && s.focusedDerivativeOrder === safeOrder ? null : s.focusedDerivativeOrder,
     }));
     get().refreshHigherDerivatives();
+  },
+
+  setSelectedDerivativeOrders: (orders) => {
+    const next = Array.from(
+      new Set(orders.map((n) => Math.round(n)).filter((n) => Number.isFinite(n) && n >= 1 && n <= 8)),
+    ).sort((a, b) => a - b);
+    if (next.length === 0) {
+      set({
+        selectedDerivativeOrders: [],
+        showHigherDerivativesOnGraph: false,
+        focusedDerivativeOrder: null,
+        higherDerivatives: [],
+      });
+      return;
+    }
+    set((s) => ({
+      selectedDerivativeOrders: next,
+      showHigherDerivativesOnGraph: true,
+      higherDerivativeMaxOrder: Math.max(...next),
+      hiddenDerivativeOrders: s.hiddenDerivativeOrders.filter((o) => !next.includes(o)),
+      focusedDerivativeOrder: s.focusedDerivativeOrder && !next.includes(s.focusedDerivativeOrder) ? null : s.focusedDerivativeOrder,
+    }));
+    get().refreshHigherDerivatives();
+  },
+
+  setHigherDerivativeMaxOrder: (n) => {
+    const safeN = Math.max(1, Math.min(8, Math.round(n)));
+    const orders = Array.from({ length: safeN }, (_, i) => i + 1);
+    get().setSelectedDerivativeOrders(orders);
   },
 
   toggleDerivativeOrderVisible: (order) =>
@@ -862,14 +978,103 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
     })),
 
   refreshHigherDerivatives: () => {
-    const { functions, activeFunctionId, higherDerivativeMaxOrder } = get();
+    const { functions, activeFunctionId, selectedDerivativeOrders } = get();
+    if (selectedDerivativeOrders.length === 0) {
+      set({ higherDerivatives: [] });
+      return;
+    }
     const fn = functions.find((f) => f.id === activeFunctionId) ?? functions[0];
     if (!fn || fn.role === 'spline' || !fn.expression.trim() || fn.error) {
       set({ higherDerivatives: [] });
       return;
     }
-    const items = computeHigherDerivatives(fn.expression, higherDerivativeMaxOrder);
-    set({ higherDerivatives: items });
+    const maxOrder = Math.max(...selectedDerivativeOrders);
+    const items = computeHigherDerivatives(fn.expression, maxOrder);
+    set({ higherDerivatives: items, higherDerivativeMaxOrder: maxOrder });
+  },
+
+  setShowTaylorOnGraph: (show) => {
+    if (show) {
+      const cur = get().selectedTaylorOrders;
+      const nextOrders = cur.length > 0 ? cur : [get().taylorOrder || 5];
+      set({
+        showTaylorOnGraph: true,
+        selectedTaylorOrders: nextOrders,
+        taylorOrder: Math.max(...nextOrders),
+      });
+      get().refreshTaylor();
+    } else {
+      set({ showTaylorOnGraph: false, focusedTaylorOrder: null, isTaylorAnimating: false });
+    }
+  },
+
+  toggleTaylorOrderSelection: (order) => {
+    const safeOrder = Math.max(0, Math.min(12, Math.round(order)));
+    const cur = get().selectedTaylorOrders;
+    const exists = cur.includes(safeOrder);
+    const next = exists
+      ? cur.filter((o) => o !== safeOrder)
+      : [...cur, safeOrder].sort((a, b) => a - b);
+
+    if (next.length === 0) {
+      set({
+        selectedTaylorOrders: [],
+        showTaylorOnGraph: false,
+        focusedTaylorOrder: null,
+        taylorCurves: [],
+        taylorResult: null,
+        taylorPrevResult: null,
+        isTaylorAnimating: false,
+      });
+      return;
+    }
+
+    set((s) => ({
+      selectedTaylorOrders: next,
+      showTaylorOnGraph: true,
+      taylorOrder: Math.max(...next),
+      focusedTaylorOrder: exists && s.focusedTaylorOrder === safeOrder ? null : s.focusedTaylorOrder,
+    }));
+    get().refreshTaylor();
+  },
+
+  setSelectedTaylorOrders: (orders) => {
+    const next = Array.from(
+      new Set(orders.map((n) => Math.round(n)).filter((n) => Number.isFinite(n) && n >= 0 && n <= 12)),
+    ).sort((a, b) => a - b);
+    if (next.length === 0) {
+      set({
+        selectedTaylorOrders: [],
+        showTaylorOnGraph: false,
+        focusedTaylorOrder: null,
+        taylorCurves: [],
+        taylorResult: null,
+        taylorPrevResult: null,
+        isTaylorAnimating: false,
+      });
+      return;
+    }
+    set((s) => ({
+      selectedTaylorOrders: next,
+      showTaylorOnGraph: true,
+      taylorOrder: Math.max(...next),
+      focusedTaylorOrder: s.focusedTaylorOrder !== null && !next.includes(s.focusedTaylorOrder) ? null : s.focusedTaylorOrder,
+    }));
+    get().refreshTaylor();
+  },
+
+  setFocusedTaylorOrder: (order) => {
+    const nextFocus = get().focusedTaylorOrder === order ? null : order;
+    set({ focusedTaylorOrder: nextFocus });
+    const curves = get().taylorCurves;
+    if (curves.length > 0) {
+      const target = nextFocus !== null
+        ? curves.find((c) => c.order === nextFocus)
+        : curves[curves.length - 1];
+      if (target) {
+        set({ taylorResult: target.result });
+      }
+    }
   },
 
   setTaylorCenter: (x0) => {
@@ -879,29 +1084,64 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
   },
 
   setTaylorOrder: (n) => {
-    const safeN = Math.max(0, Math.min(10, Math.round(n)));
-    set({ taylorOrder: safeN });
+    const safeN = Math.max(0, Math.min(12, Math.round(n)));
+    set({
+      taylorOrder: safeN,
+      selectedTaylorOrders: [safeN],
+      showTaylorOnGraph: true,
+      focusedTaylorOrder: null,
+    });
     get().refreshTaylor();
   },
 
   setShowTaylorErrorBand: (showTaylorErrorBand) => set({ showTaylorErrorBand }),
-  setShowTaylorPrevOrder: (showTaylorPrevOrder) => set({ showTaylorPrevOrder }),
+  setShowTaylorPrevOrder: (showTaylorPrevOrder) => {
+    set({ showTaylorPrevOrder });
+    if (showTaylorPrevOrder && get().showTaylorOnGraph) {
+      get().refreshTaylor();
+    }
+  },
   setTaylorAnimating: (isTaylorAnimating) => set({ isTaylorAnimating, isPaused: false }),
 
   refreshTaylor: () => {
-    const { functions, activeFunctionId, taylorCenter, taylorOrder } = get();
-    const fn = functions.find((f) => f.id === activeFunctionId) ?? functions[0];
-    if (!fn || fn.role === 'spline' || !fn.expression.trim() || fn.error) {
-      set({ taylorResult: null, taylorPrevResult: null });
+    const { functions, activeFunctionId, taylorCenter, selectedTaylorOrders, focusedTaylorOrder, showTaylorPrevOrder } = get();
+    if (selectedTaylorOrders.length === 0) {
+      set({ taylorCurves: [], taylorResult: null, taylorPrevResult: null });
       return;
     }
-    const res = computeTaylorExpansion(fn.expression, taylorCenter, taylorOrder);
+    const fn = functions.find((f) => f.id === activeFunctionId) ?? functions[0];
+    if (!fn || fn.role === 'spline' || !fn.expression.trim() || fn.error) {
+      set({ taylorCurves: [], taylorResult: null, taylorPrevResult: null });
+      return;
+    }
+    const curves = computeTaylorMultiOrders(fn.expression, taylorCenter, selectedTaylorOrders);
+    const highestCurve = curves[curves.length - 1];
+    const activeCurve =
+      focusedTaylorOrder !== null
+        ? curves.find((c) => c.order === focusedTaylorOrder) ?? highestCurve
+        : highestCurve;
+    const res = activeCurve?.result ?? null;
     const prevRes =
-      taylorOrder > 0 && res.isValidAtCenter
-        ? computeTaylorExpansion(fn.expression, taylorCenter, taylorOrder - 1)
+      curves.length === 1 && showTaylorPrevOrder && res && res.order > 0 && res.isValidAtCenter
+        ? computeTaylorExpansion(fn.expression, taylorCenter, res.order - 1)
         : null;
-    set({ taylorResult: res, taylorPrevResult: prevRes });
+    set({
+      taylorCurves: curves,
+      taylorResult: res,
+      taylorPrevResult: prevRes,
+      taylorOrder: highestCurve ? highestCurve.order : get().taylorOrder,
+    });
   },
+
+  clearOverlayLayers: () =>
+    set({
+      showHigherDerivativesOnGraph: false,
+      showTaylorOnGraph: false,
+      showTangentOverlay: false,
+      focusedDerivativeOrder: null,
+      focusedTaylorOrder: null,
+      isTaylorAnimating: false,
+    }),
 
   runIndefiniteIntegral: (sourceId, explicitOrder) => {
     const targetId = sourceId ?? get().activeFunctionId;

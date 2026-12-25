@@ -35,13 +35,17 @@ export function CurveLegend() {
   const setActiveFunctionId = useLabStore((s) => s.setActiveFunctionId);
   const setLeftPanelOpen = useLabStore((s) => s.setLeftPanelOpen);
 
-  // 高阶导数与泰勒模式专属图例联动
-  const derivativeSubView = useLabStore((s) => s.derivativeSubView);
+  // 高阶导数与泰勒模式跨模式图层图例联动
+  const showHigherDerivativesOnGraph = useLabStore((s) => s.showHigherDerivativesOnGraph);
+  const selectedDerivativeOrders = useLabStore((s) => s.selectedDerivativeOrders);
   const higherDerivatives = useLabStore((s) => s.higherDerivatives);
   const hiddenDerivativeOrders = useLabStore((s) => s.hiddenDerivativeOrders);
   const focusedDerivativeOrder = useLabStore((s) => s.focusedDerivativeOrder);
   const setFocusedDerivativeOrder = useLabStore((s) => s.setFocusedDerivativeOrder);
-  const taylorResult = useLabStore((s) => s.taylorResult);
+  const showTaylorOnGraph = useLabStore((s) => s.showTaylorOnGraph);
+  const taylorCurves = useLabStore((s) => s.taylorCurves);
+  const focusedTaylorOrder = useLabStore((s) => s.focusedTaylorOrder);
+  const setFocusedTaylorOrder = useLabStore((s) => s.setFocusedTaylorOrder);
   const taylorPrevResult = useLabStore((s) => s.taylorPrevResult);
   const showTaylorPrevOrder = useLabStore((s) => s.showTaylorPrevOrder);
 
@@ -49,9 +53,11 @@ export function CurveLegend() {
 
   const is2DMode =
     mode === 'explore' || mode === 'derivative' || mode === 'taylor' || mode === 'integral' || mode === 'riemann';
-  const isHigherView = mode === 'derivative' && derivativeSubView === 'higher';
   const visibleFunctions = functions.filter(
-    (fn) => fn.visible && (fn.latex?.trim() || fn.expression?.trim()) && !(isHigherView && fn.role === 'derivative'),
+    (fn) =>
+      fn.visible &&
+      (fn.latex?.trim() || fn.expression?.trim()) &&
+      !(showHigherDerivativesOnGraph && fn.role === 'derivative'),
   );
 
   interface LegendEntry {
@@ -75,8 +81,9 @@ export function CurveLegend() {
     title: `点击选中 ${fn.label}`,
   }));
 
-  if (mode === 'derivative' && derivativeSubView === 'higher') {
+  if (showHigherDerivativesOnGraph && selectedDerivativeOrders.length > 0) {
     for (const item of higherDerivatives) {
+      if (!selectedDerivativeOrders.includes(item.order)) continue;
       if (item.error || !item.expression.trim()) continue;
       if (hiddenDerivativeOrders.includes(item.order)) continue;
       const isFocused = focusedDerivativeOrder === item.order;
@@ -93,17 +100,22 @@ export function CurveLegend() {
     }
   }
 
-  if (mode === 'taylor' && taylorResult?.isValidAtCenter) {
-    entries.push({
-      id: `taylor-${taylorResult.order}`,
-      color: '#2dd4bf',
-      tex: `T_{${taylorResult.order}}(x) = ${taylorResult.polynomialLatex}`,
-      badge: '泰勒',
-      isActive: false,
-      onClick: () => {},
-      title: `${taylorResult.order} 阶泰勒逼近多项式`,
-    });
-    if (showTaylorPrevOrder && taylorPrevResult?.isValidAtCenter) {
+  if (showTaylorOnGraph && taylorCurves.length > 0) {
+    const validCurves = taylorCurves.filter((c) => c.result.isValidAtCenter);
+    for (const curve of validCurves) {
+      const isFocused = focusedTaylorOrder === curve.order;
+      entries.push({
+        id: `taylor-${curve.order}`,
+        color: curve.color,
+        tex: `T_{${curve.order}}(x) = ${curve.result.polynomialLatex}`,
+        badge: validCurves.length > 1 ? `T${curve.order}` : '泰勒',
+        isActive: isFocused,
+        dimmed: focusedTaylorOrder !== null && validCurves.length > 1 && !isFocused,
+        onClick: () => setFocusedTaylorOrder(curve.order),
+        title: `点击${isFocused ? '取消聚焦' : '聚焦'} ${curve.order} 阶泰勒多项式`,
+      });
+    }
+    if (validCurves.length === 1 && showTaylorPrevOrder && taylorPrevResult?.isValidAtCenter) {
       entries.push({
         id: `taylor-prev-${taylorPrevResult.order}`,
         color: '#94a3b8',

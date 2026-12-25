@@ -6,6 +6,7 @@ import type {
   MathFunctionItem,
   Point2D,
   RiemannResult,
+  TaylorCurveItem,
   TaylorResult,
   Viewport2D,
 } from '../types/calculus';
@@ -29,10 +30,16 @@ export interface RenderState2D {
   tangentX: number;
   secantDx: number;
   showDerivativeTrace: boolean;
+  showTangentOverlay: boolean;
+  showHigherDerivativesOnGraph: boolean;
+  selectedDerivativeOrders: number[];
   higherDerivatives: HigherDerivativeItem[];
   hiddenDerivativeOrders: number[];
   focusedDerivativeOrder: number | null;
   // 泰勒展开
+  showTaylorOnGraph: boolean;
+  taylorCurves: TaylorCurveItem[];
+  focusedTaylorOrder: number | null;
   taylorCenter: number;
   taylorResult: TaylorResult | null;
   taylorPrevResult: TaylorResult | null;
@@ -172,8 +179,8 @@ export class Graph2DEngine {
     // 5. 函数曲线渲染（含定义域断段与垂直渐近线虚线）
     for (const fn of state.functions) {
       if (!fn.visible) continue;
-      // 高阶导数阶梯视图由专属层统一绘制各阶曲线，避免与既有派生导函数重复叠加
-      if (state.mode === 'derivative' && state.derivativeSubView === 'higher' && fn.role === 'derivative') {
+      // 开启高阶导数图层时由专属阶梯层统一绘制各阶曲线，避免与既有派生导函数重复叠加
+      if (state.showHigherDerivativesOnGraph && fn.role === 'derivative') {
         continue;
       }
       if (fn.role === 'spline' && fn.splineKnots && fn.splineKnots.length >= 2) {
@@ -226,18 +233,26 @@ export class Graph2DEngine {
       ctx.restore();
     }
 
-    // 6. 求导几何意义 / 高阶导数阶梯叠加层（互斥显示避免重叠杂乱）
-    if (state.mode === 'derivative') {
-      if (state.derivativeSubView === 'higher') {
-        this.drawHigherDerivativesLayer(ctx, width, height, state);
-      } else {
-        this.drawTangentOverlay(ctx, width, height, state);
-      }
-    }
+    // 6. 跨模式自由叠加层（仅在 2D 视图下渲染，避免重复双竖线打架）
+    const is2DView = state.mode !== 'revolution' && state.mode !== 'ftc';
+    const shouldDrawHigher =
+      is2DView && state.showHigherDerivativesOnGraph && state.selectedDerivativeOrders.length > 0;
+    const shouldDrawTaylor =
+      is2DView && state.showTaylorOnGraph && state.taylorCurves.length > 0;
+    const shouldDrawTangent =
+      is2DView &&
+      ((state.mode === 'derivative' && state.derivativeSubView === 'tangent') || state.showTangentOverlay);
 
-    // 6.5 泰勒展开局部逼近层
-    if (state.mode === 'taylor' && state.taylorResult) {
+    if (shouldDrawTaylor) {
       this.drawTaylorLayer(ctx, width, height, state);
+    }
+    if (shouldDrawHigher) {
+      // 在泰勒模式下若同时开着泰勒，不重复画导数竖线，保持画面干净
+      const showProbeLine = !(shouldDrawTaylor && state.mode === 'taylor');
+      this.drawHigherDerivativesLayer(ctx, width, height, state, showProbeLine);
+    }
+    if (shouldDrawTangent) {
+      this.drawTangentOverlay(ctx, width, height, state);
     }
 
     // 7. 黎曼和区间端点手柄 a, b
@@ -679,35 +694,42 @@ export class Graph2DEngine {
   }
 
   /**
-   * 绘制高阶导数阶梯叠加层（支持单阶聚焦降噪与竖直探针虚线）
+   * 绘制高阶导数阶梯叠加层（仅渲染用户选中的阶次，支持单阶聚焦降噪与竖直探针虚线）
    */
   private drawHigherDerivativesLayer(
     ctx: CanvasRenderingContext2D,
     width: number,
     height: number,
     state: RenderState2D,
+    showProbeLine = true,
   ): void {
     const {
       viewport: vp,
       functions,
       activeFunctionId,
       tangentX,
+      selectedDerivativeOrders,
       higherDerivatives,
       hiddenDerivativeOrders,
       focusedDerivativeOrder,
     } = state;
     const hasFocus = focusedDerivativeOrder !== null;
+    const activeItems = higherDerivatives.filter(
+      (item) =>
+        selectedDerivativeOrders.includes(item.order) &&
+        !item.error &&
+        item.expression.trim() &&
+        !hiddenDerivativeOrders.includes(item.order),
+    );
 
     // 1. 绘制各阶可见导函数曲线
-    for (const item of higherDerivatives) {
-      if (item.error || !item.expression.trim()) continue;
-      if (hiddenDerivativeOrders.includes(item.order)) continue;
+    for (const item of activeItems) {
       const isFocused = focusedDerivativeOrder === item.order;
       const compiled = getCompiledCached(item.expression);
       const sampled = sampleFunctionSafely(compiled, vp.xMin, vp.xMax, vp.yMin, vp.yMax, 680);
 
       ctx.save();
-      ctx.globalAlpha = hasFocus ? (isFocused ? 1 : 0.22) : 0.92;
+      ctx.globalAlpha = hasFocus ? (isFocused ? 1 : 0.2) : 0.92;
       ctx.strokeStyle = item.color;
       ctx.lineWidth = isFocused ? 3.0 : hasFocus ? 1.4 : 2.1;
       ctx.lineJoin = 'round';
@@ -728,6 +750,8 @@ export class Graph2DEngine {
       ctx.restore();
     }
 
+    if (!showProbeLine) return;
+
     // 2. 绘制竖直探针虚线与交点光点
     const probeScreen = worldToScreen(tangentX, 0, vp, width, height);
     if (probeScreen.x >= -10 && probeScreen.x <= width + 10) {
@@ -743,7 +767,7 @@ export class Graph2DEngine {
 
       // 原函数交点
       const activeFn = functions.find((f) => f.id === activeFunctionId) ?? functions[0];
-      if (activeFn && !activeFn.error && activeFn.role !== 'spline') {
+      if (activeFn && activeFn.visible && !activeFn.error && activeFn.role !== 'spline') {
         const y0 = getCompiledCached(activeFn.expression).evaluate(tangentX);
         if (Number.isFinite(y0) && y0 >= vp.yMin && y0 <= vp.yMax) {
           const p0 = worldToScreen(tangentX, y0, vp, width, height);
@@ -758,9 +782,7 @@ export class Graph2DEngine {
       }
 
       // 各阶导数交点
-      for (const item of higherDerivatives) {
-        if (item.error || !item.expression.trim()) continue;
-        if (hiddenDerivativeOrders.includes(item.order)) continue;
+      for (const item of activeItems) {
         const isFocused = focusedDerivativeOrder === item.order;
         const val = getCompiledCached(item.expression).evaluate(tangentX);
         if (!Number.isFinite(val) || val < vp.yMin || val > vp.yMax) continue;
@@ -796,7 +818,7 @@ export class Graph2DEngine {
   }
 
   /**
-   * 绘制泰勒展开多项式、余项误差阴影带、上一阶淡虚线对比及展开中心拖动手柄
+   * 绘制多阶泰勒展开多项式、主阶余项误差阴影带、单阶上一阶淡虚线对比及展开中心拖动手柄
    */
   private drawTaylorLayer(
     ctx: CanvasRenderingContext2D,
@@ -809,12 +831,22 @@ export class Graph2DEngine {
       functions,
       activeFunctionId,
       taylorCenter,
-      taylorResult,
+      taylorCurves,
+      focusedTaylorOrder,
       taylorPrevResult,
       showTaylorErrorBand,
       showTaylorPrevOrder,
     } = state;
-    if (!taylorResult || !taylorResult.isValidAtCenter) return;
+
+    const validCurves = taylorCurves.filter((c) => c.result.isValidAtCenter);
+    if (validCurves.length === 0) return;
+
+    const highestCurve = validCurves[validCurves.length - 1];
+    const primaryCurve =
+      focusedTaylorOrder !== null
+        ? validCurves.find((c) => c.order === focusedTaylorOrder) ?? highestCurve
+        : highestCurve;
+    const hasFocus = focusedTaylorOrder !== null && validCurves.length > 1;
 
     const ySpan = vp.yMax - vp.yMin;
     const clipLo = vp.yMin - ySpan * 2.5;
@@ -824,7 +856,7 @@ export class Graph2DEngine {
       ? getCompiledCached(activeFn.expression)
       : null;
 
-    // 1. 余项误差阴影带（极淡青翠，仅当原函数与多项式差值可控时填充）
+    // 1. 余项误差阴影带（仅对主选中/聚焦阶绘制，避免多层阴影浑浊）
     if (showTaylorErrorBand && baseCompiled) {
       const steps = 280;
       const maxBandGap = ySpan * 1.5;
@@ -855,7 +887,7 @@ export class Graph2DEngine {
       for (let i = 0; i <= steps; i++) {
         const x = vp.xMin + ((vp.xMax - vp.xMin) * i) / steps;
         const fx = baseCompiled.evaluate(x);
-        const tx = evaluateTaylorPolynomial(taylorResult.coefficients, taylorResult.center, x);
+        const tx = evaluateTaylorPolynomial(primaryCurve.result.coefficients, primaryCurve.result.center, x);
         if (
           Number.isFinite(fx) &&
           Number.isFinite(tx) &&
@@ -881,11 +913,13 @@ export class Graph2DEngine {
       center: number,
       color: string,
       lineWidth: number,
+      alpha: number,
       dash: number[],
       glow: boolean,
     ) => {
       const steps = 420;
       ctx.save();
+      ctx.globalAlpha = alpha;
       ctx.strokeStyle = color;
       ctx.lineWidth = lineWidth;
       ctx.lineJoin = 'round';
@@ -916,20 +950,36 @@ export class Graph2DEngine {
       ctx.restore();
     };
 
-    // 2. 上一阶 T_{n-1} 淡虚线对比
-    if (showTaylorPrevOrder && taylorPrevResult && taylorPrevResult.isValidAtCenter) {
+    // 2. 仅单阶时支持可选的上一阶 T_{n-1} 淡虚线对比
+    if (validCurves.length === 1 && showTaylorPrevOrder && taylorPrevResult && taylorPrevResult.isValidAtCenter) {
       drawPoly(
         taylorPrevResult.coefficients,
         taylorPrevResult.center,
         'rgba(148, 163, 184, 0.48)',
         1.5,
+        1,
         [6, 5],
         false,
       );
     }
 
-    // 3. 主逼近多项式 T_n(x)
-    drawPoly(taylorResult.coefficients, taylorResult.center, '#2dd4bf', 2.8, [], true);
+    // 3. 逐条绘制所有已选阶次的泰勒逼近多项式
+    for (const curve of validCurves) {
+      const isPrimary = curve.order === primaryCurve.order;
+      const isFocused = focusedTaylorOrder === curve.order;
+      const alpha = hasFocus ? (isFocused ? 1 : 0.25) : isPrimary ? 1 : 0.85;
+      const lineWidth = hasFocus ? (isFocused ? 2.9 : 1.4) : isPrimary ? 2.8 : 1.9;
+      const glow = !hasFocus ? isPrimary : isFocused;
+      drawPoly(
+        curve.result.coefficients,
+        curve.result.center,
+        curve.color,
+        lineWidth,
+        alpha,
+        [],
+        glow,
+      );
+    }
 
     // 4. 展开中心 x0 竖直虚线与拖动手柄
     const x0Screen = worldToScreen(taylorCenter, 0, vp, width, height);

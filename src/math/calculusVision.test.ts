@@ -10,7 +10,7 @@ import { computeRevolution } from './revolution';
 import { formatExactValue } from './symbolic';
 import { buildFTCTable } from './ftc';
 import { applyKeypadEdit, MATH_KEYPAD_KEYS } from './keypad';
-import { computeTaylorExpansion, evaluateTaylorPolynomial } from './taylor';
+import { computeTaylorExpansion, computeTaylorMultiOrders, evaluateTaylorPolynomial } from './taylor';
 import { clampPanelSize } from '../hooks/useResizablePanel';
 import { useLabStore } from '../store/useLabStore';
 import { GestureStateMachine, type HandLandmark } from '../vision/gestureStateMachine';
@@ -534,5 +534,67 @@ describe('Calculus Vision 十大验收测试与核心算法', () => {
     expect(computeTaylorExpansion('ln(x)', 0, 3).isValidAtCenter).toBe(false);
     expect(computeTaylorExpansion('1/x', 0, 3).isValidAtCenter).toBe(false);
     expect(computeTaylorExpansion('abs(x)', 0, 3).isValidAtCenter).toBe(false);
+  });
+
+  it('扩展：高阶导数支持 8 阶展开且 sin(x) 第 8 阶回归原函数', () => {
+    const chain8 = computeHigherDerivatives('sin(x)', 8);
+    expect(chain8.length).toBe(8);
+    expect(chain8.every((item) => !item.error)).toBe(true);
+    const x = 0.63;
+    expect(compileExpression(chain8[7].expression).evaluate(x)).toBeCloseTo(Math.sin(x), 7);
+  });
+
+  it('扩展：泰勒多阶对比一次性切片且误差随阶数单调递减', () => {
+    const curves = computeTaylorMultiOrders('sin(x)', 0, [5, 1, 7, 3, 3]);
+    expect(curves.map((c) => c.order)).toEqual([1, 3, 5, 7]);
+    expect(curves[curves.length - 1].color).toBe('#2dd4bf');
+    // 误差在 [-1, 1] 上随阶数严格递减
+    for (let i = 1; i < curves.length; i++) {
+      expect(curves[i].result.maxErrorNearCenter).toBeLessThan(curves[i - 1].result.maxErrorNearCenter);
+    }
+    expect(curves[0].result.coefficients).toEqual([0, 1]);
+    expect(curves[2].result.coefficients[5]).toBeCloseTo(1 / 120, 10);
+  });
+
+  it('扩展：跨模式同屏叠加状态保持、联动刷新与清空复位', () => {
+    const store = useLabStore.getState();
+    store.updateFunctionExpression(store.activeFunctionId || '', 'sin(x)');
+    store.setSelectedDerivativeOrders([1, 2]);
+    store.setSelectedTaylorOrders([1, 3, 5]);
+    store.setTaylorCenter(0);
+
+    // 跨模式切换不应关闭已开启的叠加层
+    store.setMode('derivative');
+    store.setMode('taylor');
+    store.setMode('explore');
+    const st = useLabStore.getState();
+    expect(st.showHigherDerivativesOnGraph).toBe(true);
+    expect(st.selectedDerivativeOrders).toEqual([1, 2]);
+    expect(st.showTaylorOnGraph).toBe(true);
+    expect(st.taylorCurves.map((c) => c.order)).toEqual([1, 3, 5]);
+
+    // 更新函数表达式应同步刷新导数与泰勒结果
+    st.updateFunctionExpression(st.activeFunctionId, 'cos(x)');
+    const updated = useLabStore.getState();
+    expect(updated.taylorResult?.coefficients[0]).toBeCloseTo(1, 10);
+    expect(compileExpression(updated.higherDerivatives[0].expression).evaluate(0.5)).toBeCloseTo(-Math.sin(0.5), 8);
+
+    // clearOverlayLayers 只关闭叠加层，保留原函数
+    updated.clearOverlayLayers();
+    const afterClearOverlay = useLabStore.getState();
+    expect(afterClearOverlay.showHigherDerivativesOnGraph).toBe(false);
+    expect(afterClearOverlay.showTaylorOnGraph).toBe(false);
+    expect(afterClearOverlay.showTangentOverlay).toBe(false);
+    expect(afterClearOverlay.functions.length).toBeGreaterThanOrEqual(1);
+
+    // 重新开启后 clearAll 应彻底清空
+    afterClearOverlay.setSelectedDerivativeOrders([1, 2]);
+    afterClearOverlay.setSelectedTaylorOrders([1, 3]);
+    afterClearOverlay.clearAll();
+    const afterClearAll = useLabStore.getState();
+    expect(afterClearAll.showHigherDerivativesOnGraph).toBe(false);
+    expect(afterClearAll.showTaylorOnGraph).toBe(false);
+    expect(afterClearAll.taylorCurves).toEqual([]);
+    expect(afterClearAll.higherDerivatives).toEqual([]);
   });
 });
