@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compileExpression } from './expression';
 import { sampleFunctionSafely } from './domain';
-import { computeDerivative } from './derivative';
+import { computeDerivative, computeHigherDerivatives } from './derivative';
 import { computeIndefiniteIntegral } from './integral';
 import { computeDefiniteIntegral } from './definiteIntegral';
 import { computeRiemannSum } from './riemann';
@@ -10,6 +10,7 @@ import { computeRevolution } from './revolution';
 import { formatExactValue } from './symbolic';
 import { buildFTCTable } from './ftc';
 import { applyKeypadEdit, MATH_KEYPAD_KEYS } from './keypad';
+import { computeTaylorExpansion, evaluateTaylorPolynomial } from './taylor';
 import { clampPanelSize } from '../hooks/useResizablePanel';
 import { useLabStore } from '../store/useLabStore';
 import { GestureStateMachine, type HandLandmark } from '../vision/gestureStateMachine';
@@ -484,5 +485,54 @@ describe('Calculus Vision 十大验收测试与核心算法', () => {
     expect(clampPanelSize(319.6, 260, 520)).toBe(320);
     expect(clampPanelSize(Number.NaN, 180, 600)).toBe(180);
     expect(clampPanelSize(400, 300, 200)).toBe(300);
+  });
+
+  it('扩展：高阶导数链正确计算 sin(x) 四阶循环与 x³ 归零阶', () => {
+    const sinChain = computeHigherDerivatives('sin(x)', 4);
+    expect(sinChain.length).toBe(4);
+    expect(sinChain.every((item) => !item.error)).toBe(true);
+    // 验证在 x = 0.7 处四阶导数等于 sin(0.7)
+    const x = 0.7;
+    expect(compileExpression(sinChain[0].expression).evaluate(x)).toBeCloseTo(Math.cos(x), 8);
+    expect(compileExpression(sinChain[1].expression).evaluate(x)).toBeCloseTo(-Math.sin(x), 8);
+    expect(compileExpression(sinChain[2].expression).evaluate(x)).toBeCloseTo(-Math.cos(x), 8);
+    expect(compileExpression(sinChain[3].expression).evaluate(x)).toBeCloseTo(Math.sin(x), 8);
+
+    const cubicChain = computeHigherDerivatives('x^3', 4);
+    expect(cubicChain[2].expression.replace(/\s+/g, '')).toBe('6');
+    expect(cubicChain[3].isZero).toBe(true);
+  });
+
+  it('扩展：泰勒展开精准匹配常见函数系数并识别不可展开点', () => {
+    // sin(x) 在 x0=0 的 5 阶展开：x - x³/6 + x⁵/120
+    const tSin = computeTaylorExpansion('sin(x)', 0, 5);
+    expect(tSin.isValidAtCenter).toBe(true);
+    expect(tSin.coefficients[0]).toBeCloseTo(0, 10);
+    expect(tSin.coefficients[1]).toBeCloseTo(1, 10);
+    expect(tSin.coefficients[2]).toBeCloseTo(0, 10);
+    expect(tSin.coefficients[3]).toBeCloseTo(-1 / 6, 10);
+    expect(tSin.coefficients[4]).toBeCloseTo(0, 10);
+    expect(tSin.coefficients[5]).toBeCloseTo(1 / 120, 10);
+    expect(evaluateTaylorPolynomial(tSin.coefficients, 0, 0.5)).toBeCloseTo(Math.sin(0.5), 4);
+    expect(tSin.polynomialLatex).toContain('\\frac{1}{6}');
+    expect(tSin.polynomialLatex).toContain('\\frac{1}{120}');
+
+    // exp(x) 在 x0=0 的 4 阶展开
+    const tExp = computeTaylorExpansion('exp(x)', 0, 4);
+    expect(tExp.isValidAtCenter).toBe(true);
+    expect(tExp.coefficients).toEqual([1, 1, 0.5, 1 / 6, 1 / 24]);
+
+    // ln(x) 在 x0=1 的 3 阶展开：(x-1) - (x-1)²/2 + (x-1)³/3
+    const tLn = computeTaylorExpansion('ln(x)', 1, 3);
+    expect(tLn.isValidAtCenter).toBe(true);
+    expect(tLn.coefficients[0]).toBeCloseTo(0, 10);
+    expect(tLn.coefficients[1]).toBeCloseTo(1, 10);
+    expect(tLn.coefficients[2]).toBeCloseTo(-0.5, 10);
+    expect(tLn.coefficients[3]).toBeCloseTo(1 / 3, 10);
+
+    // 不可展开点（无定义 / 尖点）必须清晰拒绝
+    expect(computeTaylorExpansion('ln(x)', 0, 3).isValidAtCenter).toBe(false);
+    expect(computeTaylorExpansion('1/x', 0, 3).isValidAtCenter).toBe(false);
+    expect(computeTaylorExpansion('abs(x)', 0, 3).isValidAtCenter).toBe(false);
   });
 });

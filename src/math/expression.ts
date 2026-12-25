@@ -489,8 +489,9 @@ export function toMathjsExpression(expr: string): string {
   return normalizeExpression(expr)
     .replace(/\blog10\(/gi, '__LOG10__(')
     .replace(/\blog2\(/gi, '__LOG2__(')
-    .replace(/\bln\(/gi, 'log(')
+    .replace(/\bln\(/gi, '__LN__(')
     .replace(/\blog\(/gi, '__LOG10__(')
     .replace(/__LOG10__\(/g, 'log10(')
-    .replace(/__LOG2__\(/g, 'log2(');
+    .replace(/__LOG2__\(/g, 'log2(')
+    .replace(/__LN__\(/g, 'log(');
 }

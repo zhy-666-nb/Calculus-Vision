@@ -8,9 +8,19 @@ import {
   simplify as mathjsSimplify,
   type MathNode,
 } from 'mathjs';
-import type { DerivativeResult, SymbolicStep } from '../types/calculus';
+import type { DerivativeResult, HigherDerivativeItem, SymbolicStep } from '../types/calculus';
 import { compileExpression, parsePiecewiseBranches, toMathjsExpression } from './expression';
 import { prettifyExpression, toLatex } from './symbolic';
+
+/** 高阶导数稳定阶梯配色（克制区分、暗底高对比度） */
+export const HIGHER_DERIVATIVE_COLORS = [
+  '#a855f7', // 1 阶：紫
+  '#f472b6', // 2 阶：玫粉
+  '#fbbf24', // 3 阶：琥珀金
+  '#34d399', // 4 阶：翠绿
+  '#fb923c', // 5 阶：暖橙
+  '#818cf8', // 6 阶：靛蓝
+];
 
 /** 把 mathjs 节点转回内部表达式字符串（natural log 统一写成 ln） */
 function nodeToInternalExpr(node: MathNode): string {
@@ -242,7 +252,7 @@ function collectSymbolicSteps(rootRaw: MathNode, steps: SymbolicStep[], depth = 
 /**
  * 递归将 mathjs 导数结果中的 abs(u) 正确按链式法则求导（补足 mathjs 不原生支持 abs 求导的短板）
  */
-function differentiateWithAbs(exprStr: string): string {
+export function differentiateWithAbs(exprStr: string): string {
   const mathjsStr = toMathjsExpression(exprStr);
   const compiled = compileExpression(exprStr);
   void compiled;
@@ -430,4 +440,109 @@ export function computeDerivative(rawExpr: string, order = 1): DerivativeResult 
       error: `求导失败：${err instanceof Error ? err.message : '未知错误'}`,
     };
   }
+}
+
+/** 构造阶数对应的导函数标签 */
+export function formatDerivativeLabel(order: number): string {
+  if (order <= 3) return `f${"'".repeat(order)}(x)`;
+  return `f^{(${order})}(x)`;
+}
+
+/** 判断表达式是否恒为 0 */
+function isZeroExpression(expr: string): boolean {
+  const cleaned = expr.replace(/\s+/g, '').replace(/^\((.*)\)$/, '$1');
+  if (cleaned === '0' || cleaned === '-0' || cleaned === '0.0') return true;
+  const num = Number(cleaned);
+  return Number.isFinite(num) && Math.abs(num) < 1e-12;
+}
+
+/**
+ * 逐阶计算高阶导数链（最多 6 阶，防止复杂函数符号膨胀卡死主线程）
+ */
+export function computeHigherDerivatives(rawExpr: string, maxOrder = 4): HigherDerivativeItem[] {
+  const safeMax = Math.max(1, Math.min(6, Math.round(maxOrder)));
+  const compiled = compileExpression(rawExpr);
+  if (compiled.error) {
+    return [
+      {
+        order: 1,
+        label: formatDerivativeLabel(1),
+        expression: '',
+        latex: '',
+        color: HIGHER_DERIVATIVE_COLORS[0],
+        isZero: false,
+        error: compiled.error,
+      },
+    ];
+  }
+
+  const branches = parsePiecewiseBranches(rawExpr);
+  const results: HigherDerivativeItem[] = [];
+  let currentExpr = compiled.normalized;
+  let currentBranches = branches ? branches.map((b) => ({ ...b })) : null;
+  let stoppedReason: string | null = null;
+
+  for (let k = 1; k <= safeMax; k++) {
+    const color = HIGHER_DERIVATIVE_COLORS[(k - 1) % HIGHER_DERIVATIVE_COLORS.length];
+    const label = formatDerivativeLabel(k);
+
+    if (stoppedReason) {
+      results.push({
+        order: k,
+        label,
+        expression: '',
+        latex: '',
+        color,
+        isZero: false,
+        error: stoppedReason,
+      });
+      continue;
+    }
+
+    try {
+      if (currentBranches) {
+        currentBranches = currentBranches.map((b) => ({
+          condition: b.condition,
+          expr: isZeroExpression(b.expr) ? '0' : differentiateWithAbs(b.expr),
+        }));
+        const nextExpr = `{ ${currentBranches.map((b) => `${b.condition}: ${b.expr}`).join('; ')} }`;
+        if (nextExpr.length > 1800) {
+          stoppedReason = `第 ${k} 阶分段表达式过长，已停止展开以保持流畅`;
+          results.push({ order: k, label, expression: '', latex: '', color, isZero: false, error: stoppedReason });
+          continue;
+        }
+        currentExpr = nextExpr;
+        const allZero = currentBranches.every((b) => isZeroExpression(b.expr));
+        results.push({
+          order: k,
+          label,
+          expression: nextExpr,
+          latex: toLatex(nextExpr),
+          color,
+          isZero: allZero,
+        });
+      } else {
+        const nextExpr = isZeroExpression(currentExpr) ? '0' : differentiateWithAbs(currentExpr);
+        if (nextExpr.length > 1800) {
+          stoppedReason = `第 ${k} 阶表达式过长，已停止符号展开以保持流畅`;
+          results.push({ order: k, label, expression: '', latex: '', color, isZero: false, error: stoppedReason });
+          continue;
+        }
+        currentExpr = nextExpr;
+        results.push({
+          order: k,
+          label,
+          expression: nextExpr,
+          latex: toLatex(nextExpr),
+          color,
+          isZero: isZeroExpression(nextExpr),
+        });
+      }
+    } catch (err) {
+      stoppedReason = `第 ${k} 阶求导中止：${err instanceof Error ? err.message : '超出符号处理范围'}`;
+      results.push({ order: k, label, expression: '', latex: '', color, isZero: false, error: stoppedReason });
+    }
+  }
+
+  return results;
 }

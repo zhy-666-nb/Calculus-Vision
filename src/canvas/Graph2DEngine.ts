@@ -1,9 +1,12 @@
 import type {
+  DerivativeSubView,
   GestureType,
+  HigherDerivativeItem,
   LabMode,
   MathFunctionItem,
   Point2D,
   RiemannResult,
+  TaylorResult,
   Viewport2D,
 } from '../types/calculus';
 import { buildNaturalCubicSpline } from '../math/curveFitter';
@@ -11,6 +14,7 @@ import { sampleFunctionSafely } from '../math/domain';
 import { compileExpression, type CompiledExpression } from '../math/expression';
 import { buildNumericalAntiderivative } from '../math/integral';
 import { formatNumber } from '../math/symbolic';
+import { evaluateTaylorPolynomial } from '../math/taylor';
 
 export interface RenderState2D {
   viewport: Viewport2D;
@@ -20,10 +24,20 @@ export interface RenderState2D {
   currentStroke: Point2D[];
   lastRawStroke: Point2D[];
   showRawStrokeOverlay: boolean;
-  // 切线与导数几何动画
+  // 切线与导数几何动画 / 高阶导数
+  derivativeSubView: DerivativeSubView;
   tangentX: number;
   secantDx: number;
   showDerivativeTrace: boolean;
+  higherDerivatives: HigherDerivativeItem[];
+  hiddenDerivativeOrders: number[];
+  focusedDerivativeOrder: number | null;
+  // 泰勒展开
+  taylorCenter: number;
+  taylorResult: TaylorResult | null;
+  taylorPrevResult: TaylorResult | null;
+  showTaylorErrorBand: boolean;
+  showTaylorPrevOrder: boolean;
   // 积分常数族
   integralConstantC: number;
   showAntiderivativeFamily: boolean;
@@ -158,6 +172,10 @@ export class Graph2DEngine {
     // 5. 函数曲线渲染（含定义域断段与垂直渐近线虚线）
     for (const fn of state.functions) {
       if (!fn.visible) continue;
+      // 高阶导数阶梯视图由专属层统一绘制各阶曲线，避免与既有派生导函数重复叠加
+      if (state.mode === 'derivative' && state.derivativeSubView === 'higher' && fn.role === 'derivative') {
+        continue;
+      }
       if (fn.role === 'spline' && fn.splineKnots && fn.splineKnots.length >= 2) {
         this.drawSplineCurve(ctx, width, height, vp, fn.splineKnots, fn.color);
         continue;
@@ -208,9 +226,18 @@ export class Graph2DEngine {
       ctx.restore();
     }
 
-    // 6. 求导几何意义叠加层（割线 → 切线、Δx/Δy、切点到导函数的映射连线）
+    // 6. 求导几何意义 / 高阶导数阶梯叠加层（互斥显示避免重叠杂乱）
     if (state.mode === 'derivative') {
-      this.drawTangentOverlay(ctx, width, height, state);
+      if (state.derivativeSubView === 'higher') {
+        this.drawHigherDerivativesLayer(ctx, width, height, state);
+      } else {
+        this.drawTangentOverlay(ctx, width, height, state);
+      }
+    }
+
+    // 6.5 泰勒展开局部逼近层
+    if (state.mode === 'taylor' && state.taylorResult) {
+      this.drawTaylorLayer(ctx, width, height, state);
     }
 
     // 7. 黎曼和区间端点手柄 a, b
@@ -649,6 +676,296 @@ export class Graph2DEngine {
     ctx.shadowBlur = 12;
     ctx.stroke();
     ctx.restore();
+  }
+
+  /**
+   * 绘制高阶导数阶梯叠加层（支持单阶聚焦降噪与竖直探针虚线）
+   */
+  private drawHigherDerivativesLayer(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    state: RenderState2D,
+  ): void {
+    const {
+      viewport: vp,
+      functions,
+      activeFunctionId,
+      tangentX,
+      higherDerivatives,
+      hiddenDerivativeOrders,
+      focusedDerivativeOrder,
+    } = state;
+    const hasFocus = focusedDerivativeOrder !== null;
+
+    // 1. 绘制各阶可见导函数曲线
+    for (const item of higherDerivatives) {
+      if (item.error || !item.expression.trim()) continue;
+      if (hiddenDerivativeOrders.includes(item.order)) continue;
+      const isFocused = focusedDerivativeOrder === item.order;
+      const compiled = getCompiledCached(item.expression);
+      const sampled = sampleFunctionSafely(compiled, vp.xMin, vp.xMax, vp.yMin, vp.yMax, 680);
+
+      ctx.save();
+      ctx.globalAlpha = hasFocus ? (isFocused ? 1 : 0.22) : 0.92;
+      ctx.strokeStyle = item.color;
+      ctx.lineWidth = isFocused ? 3.0 : hasFocus ? 1.4 : 2.1;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      if (!hasFocus || isFocused) {
+        ctx.shadowColor = item.color;
+        ctx.shadowBlur = isFocused ? 14 : 8;
+      }
+      for (const seg of sampled.segments) {
+        ctx.beginPath();
+        for (let i = 0; i < seg.length; i++) {
+          const p = worldToScreen(seg[i].x, seg[i].y, vp, width, height);
+          if (i === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 2. 绘制竖直探针虚线与交点光点
+    const probeScreen = worldToScreen(tangentX, 0, vp, width, height);
+    if (probeScreen.x >= -10 && probeScreen.x <= width + 10) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.32)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 5]);
+      ctx.beginPath();
+      ctx.moveTo(probeScreen.x, 0);
+      ctx.lineTo(probeScreen.x, height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 原函数交点
+      const activeFn = functions.find((f) => f.id === activeFunctionId) ?? functions[0];
+      if (activeFn && !activeFn.error && activeFn.role !== 'spline') {
+        const y0 = getCompiledCached(activeFn.expression).evaluate(tangentX);
+        if (Number.isFinite(y0) && y0 >= vp.yMin && y0 <= vp.yMax) {
+          const p0 = worldToScreen(tangentX, y0, vp, width, height);
+          ctx.beginPath();
+          ctx.arc(p0.x, p0.y, 5, 0, Math.PI * 2);
+          ctx.fillStyle = '#05070b';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = activeFn.color;
+          ctx.stroke();
+        }
+      }
+
+      // 各阶导数交点
+      for (const item of higherDerivatives) {
+        if (item.error || !item.expression.trim()) continue;
+        if (hiddenDerivativeOrders.includes(item.order)) continue;
+        const isFocused = focusedDerivativeOrder === item.order;
+        const val = getCompiledCached(item.expression).evaluate(tangentX);
+        if (!Number.isFinite(val) || val < vp.yMin || val > vp.yMax) continue;
+        const pt = worldToScreen(tangentX, val, vp, width, height);
+        ctx.globalAlpha = hasFocus ? (isFocused ? 1 : 0.25) : 0.95;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, isFocused ? 5.5 : 4, 0, Math.PI * 2);
+        ctx.fillStyle = item.color;
+        ctx.fill();
+        ctx.strokeStyle = '#05070b';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+
+      // x 轴上方探针手柄与标签
+      const axisY = Math.max(24, Math.min(height - 32, probeScreen.y));
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.arc(probeScreen.x, axisY, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#090d16';
+      ctx.fill();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '11px "Inter", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(`x₀=${formatNumber(tangentX, 2)}`, probeScreen.x, axisY - 10);
+      ctx.restore();
+    }
+  }
+
+  /**
+   * 绘制泰勒展开多项式、余项误差阴影带、上一阶淡虚线对比及展开中心拖动手柄
+   */
+  private drawTaylorLayer(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    state: RenderState2D,
+  ): void {
+    const {
+      viewport: vp,
+      functions,
+      activeFunctionId,
+      taylorCenter,
+      taylorResult,
+      taylorPrevResult,
+      showTaylorErrorBand,
+      showTaylorPrevOrder,
+    } = state;
+    if (!taylorResult || !taylorResult.isValidAtCenter) return;
+
+    const ySpan = vp.yMax - vp.yMin;
+    const clipLo = vp.yMin - ySpan * 2.5;
+    const clipHi = vp.yMax + ySpan * 2.5;
+    const activeFn = functions.find((f) => f.id === activeFunctionId) ?? functions[0];
+    const baseCompiled = activeFn && !activeFn.error && activeFn.role !== 'spline'
+      ? getCompiledCached(activeFn.expression)
+      : null;
+
+    // 1. 余项误差阴影带（极淡青翠，仅当原函数与多项式差值可控时填充）
+    if (showTaylorErrorBand && baseCompiled) {
+      const steps = 280;
+      const maxBandGap = ySpan * 1.5;
+      ctx.save();
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.11)';
+      let runUpper: Point2D[] = [];
+      let runLower: Point2D[] = [];
+
+      const flushRun = () => {
+        if (runUpper.length >= 2) {
+          ctx.beginPath();
+          for (let i = 0; i < runUpper.length; i++) {
+            const sp = worldToScreen(runUpper[i].x, runUpper[i].y, vp, width, height);
+            if (i === 0) ctx.moveTo(sp.x, sp.y);
+            else ctx.lineTo(sp.x, sp.y);
+          }
+          for (let i = runLower.length - 1; i >= 0; i--) {
+            const sp = worldToScreen(runLower[i].x, runLower[i].y, vp, width, height);
+            ctx.lineTo(sp.x, sp.y);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
+        runUpper = [];
+        runLower = [];
+      };
+
+      for (let i = 0; i <= steps; i++) {
+        const x = vp.xMin + ((vp.xMax - vp.xMin) * i) / steps;
+        const fx = baseCompiled.evaluate(x);
+        const tx = evaluateTaylorPolynomial(taylorResult.coefficients, taylorResult.center, x);
+        if (
+          Number.isFinite(fx) &&
+          Number.isFinite(tx) &&
+          Math.abs(fx - tx) <= maxBandGap &&
+          fx >= clipLo &&
+          fx <= clipHi &&
+          tx >= clipLo &&
+          tx <= clipHi
+        ) {
+          runUpper.push({ x, y: Math.max(fx, tx) });
+          runLower.push({ x, y: Math.min(fx, tx) });
+        } else {
+          flushRun();
+        }
+      }
+      flushRun();
+      ctx.restore();
+    }
+
+    // 工具：安全分段绘制泰勒多项式（防止远离展开点时出现满屏竖直线伪影）
+    const drawPoly = (
+      coeffs: number[],
+      center: number,
+      color: string,
+      lineWidth: number,
+      dash: number[],
+      glow: boolean,
+    ) => {
+      const steps = 420;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lineWidth;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.setLineDash(dash);
+      if (glow) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 12;
+      }
+      let drawing = false;
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const x = vp.xMin + ((vp.xMax - vp.xMin) * i) / steps;
+        const y = evaluateTaylorPolynomial(coeffs, center, x);
+        if (!Number.isFinite(y) || y < clipLo || y > clipHi) {
+          drawing = false;
+          continue;
+        }
+        const sp = worldToScreen(x, y, vp, width, height);
+        if (!drawing) {
+          ctx.moveTo(sp.x, sp.y);
+          drawing = true;
+        } else {
+          ctx.lineTo(sp.x, sp.y);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    // 2. 上一阶 T_{n-1} 淡虚线对比
+    if (showTaylorPrevOrder && taylorPrevResult && taylorPrevResult.isValidAtCenter) {
+      drawPoly(
+        taylorPrevResult.coefficients,
+        taylorPrevResult.center,
+        'rgba(148, 163, 184, 0.48)',
+        1.5,
+        [6, 5],
+        false,
+      );
+    }
+
+    // 3. 主逼近多项式 T_n(x)
+    drawPoly(taylorResult.coefficients, taylorResult.center, '#2dd4bf', 2.8, [], true);
+
+    // 4. 展开中心 x0 竖直虚线与拖动手柄
+    const x0Screen = worldToScreen(taylorCenter, 0, vp, width, height);
+    if (x0Screen.x >= -20 && x0Screen.x <= width + 20) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(45, 212, 191, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 5]);
+      ctx.beginPath();
+      ctx.moveTo(x0Screen.x, 0);
+      ctx.lineTo(x0Screen.x, height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const y0 = baseCompiled ? baseCompiled.evaluate(taylorCenter) : 0;
+      const handleY = Number.isFinite(y0) ? worldToScreen(taylorCenter, y0, vp, width, height).y : x0Screen.y;
+      const clampedY = Math.max(24, Math.min(height - 32, handleY));
+
+      ctx.beginPath();
+      ctx.arc(x0Screen.x, clampedY, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#05070b';
+      ctx.fill();
+      ctx.strokeStyle = '#2dd4bf';
+      ctx.lineWidth = 2.6;
+      ctx.shadowColor = '#2dd4bf';
+      ctx.shadowBlur = 12;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = '#99f6e4';
+      ctx.font = 'bold 11px "Inter", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(`x₀=${formatNumber(taylorCenter, 2)}`, x0Screen.x, clampedY - 12);
+      ctx.restore();
+    }
   }
 
   private updateAndDrawParticles(ctx: CanvasRenderingContext2D, dtSec: number): void {

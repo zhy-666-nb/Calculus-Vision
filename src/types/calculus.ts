@@ -4,13 +4,16 @@
 
 export type LabMode =
   | 'explore'     // 函数探索与手绘拟合
-  | 'derivative'  // 求导与切线几何动画
+  | 'derivative'  // 求导与切线几何动画 / 高阶导数
+  | 'taylor'      // 泰勒展开与局部多项式逼近
   | 'integral'    // 不定积分与原函数族
   | 'riemann'     // 定积分与黎曼和
   | 'ftc'         // 微积分基本定理
   | 'revolution'; // 三维旋转体可视化
 
-export type ToolMode = 'pan' | 'draw' | 'tangent' | 'bounds';
+export type DerivativeSubView = 'tangent' | 'higher';
+
+export type ToolMode = 'pan' | 'draw' | 'tangent' | 'bounds' | 'taylorCenter';
 
 export type RiemannMethod = 'left' | 'right' | 'midpoint';
 
@@ -86,6 +89,43 @@ export interface DerivativeResult {
   verified: boolean;
   verificationNote: string;
   error?: string;
+}
+
+export interface HigherDerivativeItem {
+  order: number;
+  label: string;
+  expression: string;
+  latex: string;
+  color: string;
+  isZero: boolean;
+  error?: string;
+}
+
+export interface TaylorTerm {
+  order: number;
+  derivativeExpr: string;
+  derivativeLatex: string;
+  derivativeAtCenter: number;
+  coefficient: number;
+  coefficientText: string;
+  coefficientLatex: string;
+  termLatex: string;
+}
+
+export interface TaylorResult {
+  sourceExpression: string;
+  sourceLatex: string;
+  center: number;
+  order: number;
+  terms: TaylorTerm[];
+  nonZeroTerms: TaylorTerm[];
+  coefficients: number[];
+  polynomialExpression: string;
+  polynomialLatex: string;
+  isValidAtCenter: boolean;
+  error?: string;
+  note?: string;
+  maxErrorNearCenter: number;
 }
 
 export interface IndefiniteIntegralResult {

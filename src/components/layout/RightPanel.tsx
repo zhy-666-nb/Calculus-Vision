@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, CheckCircle2, Sparkles, AlertTriangle, X } from 'lucide-react';
+import { Check, CheckCircle2, ChevronDown, Eye, EyeOff, Minus, Plus, Sparkles, AlertTriangle, X } from 'lucide-react';
 import { useLabStore } from '../../store/useLabStore';
 import { useResizablePanel } from '../../hooks/useResizablePanel';
 import { MathExpressionInput } from '../common/MathExpressionInput';
 import { MathTex } from '../common/MathTex';
+import { compileExpression } from '../../math/expression';
 import { formatNumber } from '../../math/symbolic';
 
 /**
@@ -24,6 +26,8 @@ export function RightPanel() {
   const applyFitCandidate = useLabStore((s) => s.applyFitCandidate);
 
   // 求导
+  const derivativeSubView = useLabStore((s) => s.derivativeSubView);
+  const setDerivativeSubView = useLabStore((s) => s.setDerivativeSubView);
   const derivativeResult = useLabStore((s) => s.derivativeResult);
   const derivativeOrder = useLabStore((s) => s.derivativeOrder);
   const tangentX = useLabStore((s) => s.tangentX);
@@ -33,6 +37,28 @@ export function RightPanel() {
   const setTangentX = useLabStore((s) => s.setTangentX);
   const setSecantDx = useLabStore((s) => s.setSecantDx);
   const setShowDerivativeTrace = useLabStore((s) => s.setShowDerivativeTrace);
+  const higherDerivativeMaxOrder = useLabStore((s) => s.higherDerivativeMaxOrder);
+  const higherDerivatives = useLabStore((s) => s.higherDerivatives);
+  const hiddenDerivativeOrders = useLabStore((s) => s.hiddenDerivativeOrders);
+  const focusedDerivativeOrder = useLabStore((s) => s.focusedDerivativeOrder);
+  const setHigherDerivativeMaxOrder = useLabStore((s) => s.setHigherDerivativeMaxOrder);
+  const toggleDerivativeOrderVisible = useLabStore((s) => s.toggleDerivativeOrderVisible);
+  const setFocusedDerivativeOrder = useLabStore((s) => s.setFocusedDerivativeOrder);
+
+  // 泰勒展开
+  const taylorCenter = useLabStore((s) => s.taylorCenter);
+  const taylorOrder = useLabStore((s) => s.taylorOrder);
+  const taylorResult = useLabStore((s) => s.taylorResult);
+  const showTaylorErrorBand = useLabStore((s) => s.showTaylorErrorBand);
+  const showTaylorPrevOrder = useLabStore((s) => s.showTaylorPrevOrder);
+  const setTaylorCenter = useLabStore((s) => s.setTaylorCenter);
+  const setTaylorOrder = useLabStore((s) => s.setTaylorOrder);
+  const setShowTaylorErrorBand = useLabStore((s) => s.setShowTaylorErrorBand);
+  const setShowTaylorPrevOrder = useLabStore((s) => s.setShowTaylorPrevOrder);
+  const updateFunctionExpression = useLabStore((s) => s.updateFunctionExpression);
+  const addFunction = useLabStore((s) => s.addFunction);
+
+  const [taylorTermsOpen, setTaylorTermsOpen] = useState(false);
 
   // 不定积分
   const integralResult = useLabStore((s) => s.integralResult);
@@ -125,15 +151,17 @@ export function RightPanel() {
           <div className="flex items-center justify-between border-b border-white/10 px-4 py-2 text-xs font-semibold text-slate-100 lg:py-2.5">
             <span>
               {mode === 'explore' && '智能识别与公式面板'}
-              {mode === 'derivative' && '求导解析与切线几何'}
+              {mode === 'derivative' && (derivativeSubView === 'higher' ? '高阶导数阶梯可视化' : '求导解析与切线几何')}
+              {mode === 'taylor' && '泰勒展开与局部逼近'}
               {mode === 'integral' && '不定积分与原函数族'}
               {mode === 'riemann' && '定积分与黎曼和'}
               {mode === 'ftc' && '微积分基本定理'}
               {mode === 'revolution' && '三维旋转体参数与对比'}
             </span>
             <button
+              type="button"
               onClick={() => setRightPanelOpen(false)}
-              className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
+              className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
               title="收起公式面板"
             >
               <X className="h-3.5 w-3.5" />
@@ -251,97 +279,481 @@ export function RightPanel() {
               </>
             )}
 
-            {/* =============== 求导与切线动画模式 =============== */}
+            {/* =============== 求导与切线动画 / 高阶导数模式 =============== */}
             {mode === 'derivative' && (
               <>
-                <div className="flex items-center gap-1.5">
-                  {[1, 2, 3, 4].map((ord) => (
-                    <button
-                      key={ord}
-                      onClick={() => runDerivative(activeFunctionId, ord)}
-                      data-testid={`deriv-order-${ord}`}
-                      className={`flex-1 rounded-lg border py-1 text-[11px] font-medium transition ${
-                        derivativeOrder === ord
-                          ? 'border-purple-400/50 bg-purple-500/20 text-purple-200'
-                          : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {ord} 阶
-                    </button>
-                  ))}
+                {/* 极简双页签切换：保持界面清爽克制 */}
+                <div className="flex rounded-xl border border-white/10 bg-black/25 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    data-testid="deriv-tab-tangent"
+                    onClick={() => setDerivativeSubView('tangent')}
+                    className={`flex-1 rounded-lg py-1 font-medium transition ${
+                      derivativeSubView === 'tangent'
+                        ? 'bg-purple-500/25 text-purple-100 ring-1 ring-purple-400/40'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    切线几何
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="deriv-tab-higher"
+                    onClick={() => setDerivativeSubView('higher')}
+                    className={`flex-1 rounded-lg py-1 font-medium transition ${
+                      derivativeSubView === 'higher'
+                        ? 'bg-purple-500/25 text-purple-100 ring-1 ring-purple-400/40'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    高阶导数
+                  </button>
                 </div>
 
-                {derivativeResult && !derivativeResult.error && (
-                  <div className="rounded-xl border border-purple-400/35 bg-purple-500/10 p-3">
-                    <div className="mb-1 text-[10px] text-purple-200">
-                      {derivativeResult.order === 1 ? '一阶导函数' : `${derivativeResult.order} 阶连续导函数`}
+                {derivativeSubView === 'tangent' ? (
+                  <>
+                    <div className="flex items-center gap-1.5">
+                      {[1, 2, 3, 4].map((ord) => (
+                        <button
+                          key={ord}
+                          onClick={() => runDerivative(activeFunctionId, ord)}
+                          data-testid={`deriv-order-${ord}`}
+                          className={`flex-1 rounded-lg border py-1 text-[11px] font-medium transition ${
+                            derivativeOrder === ord
+                              ? 'border-purple-400/50 bg-purple-500/20 text-purple-200'
+                              : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {ord} 阶
+                        </button>
+                      ))}
                     </div>
-                    <MathTex
-                      display
-                      tex={`f${derivativeResult.order <= 3 ? "'".repeat(derivativeResult.order) : `^{(${derivativeResult.order})}`}(x) = ${derivativeResult.resultLatex}`}
-                      className="text-purple-100"
-                    />
-                    <div className="mt-2 flex items-center gap-1.5 text-[10px] text-emerald-300">
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                      <span className="leading-snug">{derivativeResult.verificationNote}</span>
+
+                    {derivativeResult && !derivativeResult.error && (
+                      <div className="rounded-xl border border-purple-400/35 bg-purple-500/10 p-3">
+                        <div className="mb-1 text-[10px] text-purple-200">
+                          {derivativeResult.order === 1 ? '一阶导函数' : `${derivativeResult.order} 阶连续导函数`}
+                        </div>
+                        <MathTex
+                          display
+                          tex={`f${derivativeResult.order <= 3 ? "'".repeat(derivativeResult.order) : `^{(${derivativeResult.order})}`}(x) = ${derivativeResult.resultLatex}`}
+                          className="text-purple-100"
+                        />
+                        <div className="mt-2 flex items-center gap-1.5 text-[10px] text-emerald-300">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          <span className="leading-snug">{derivativeResult.verificationNote}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2.5">
+                      <div>
+                        <div className="mb-1 flex justify-between text-[11px]">
+                          <span className="text-slate-400">切点横坐标 x</span>
+                          <span className="font-mono text-sky-300">{formatNumber(tangentX, 2)}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={-5}
+                          max={5}
+                          step={0.05}
+                          value={tangentX}
+                          onChange={(e) => setTangentX(Number(e.target.value))}
+                          className="cv-slider"
+                        />
+                      </div>
+                      <div>
+                        <div className="mb-1 flex justify-between text-[11px]">
+                          <span className="text-slate-400">割线步长 Δx → 0</span>
+                          <span className="font-mono text-amber-300">{formatNumber(secantDx, 3)}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.01}
+                          max={2.5}
+                          step={0.01}
+                          value={secantDx}
+                          onChange={(e) => setSecantDx(Number(e.target.value))}
+                          className="cv-slider cv-slider-amber"
+                        />
+                      </div>
+                      <label className="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer">
+                        <span>同步形成导函数轨迹</span>
+                        <input
+                          type="checkbox"
+                          checked={showDerivativeTrace}
+                          onChange={(e) => setShowDerivativeTrace(e.target.checked)}
+                          className="accent-purple-500"
+                        />
+                      </label>
+                    </div>
+
+                    {derivativeResult && derivativeResult.steps.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] text-slate-400">符号求导步骤</div>
+                        {derivativeResult.steps.map((st, idx) => (
+                          <div key={idx} className="rounded-xl border border-white/8 bg-white/[0.025] p-2.5">
+                            <div className="text-[10px] font-medium text-purple-300">{idx + 1}. {st.rule}</div>
+                            <p className="mt-0.5 text-[10px] text-slate-400">{st.description}</p>
+                            <div className="mt-1 overflow-x-auto overflow-y-hidden py-0.5 text-slate-100">
+                              <MathTex tex={st.latex} />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {/* 高阶导数控制：最高阶数与探针位置 */}
+                    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2.5">
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between text-[10px] text-slate-400">
+                          <span>展开最高阶数</span>
+                          <span className="text-slate-500">点击单阶行可聚焦降噪</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {[2, 3, 4, 5, 6].map((ord) => (
+                            <button
+                              key={ord}
+                              type="button"
+                              data-testid={`higher-max-${ord}`}
+                              onClick={() => setHigherDerivativeMaxOrder(ord)}
+                              className={`flex-1 rounded-lg border py-1 text-[11px] font-medium transition ${
+                                higherDerivativeMaxOrder === ord
+                                  ? 'border-purple-400/50 bg-purple-500/20 text-purple-100'
+                                  : 'border-white/10 bg-white/[0.03] text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {ord}阶
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="mb-1 flex justify-between text-[11px]">
+                          <span className="text-slate-400">探针横坐标 x₀</span>
+                          <span className="font-mono text-sky-300">{formatNumber(tangentX, 2)}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={-5}
+                          max={5}
+                          step={0.05}
+                          value={tangentX}
+                          onChange={(e) => setTangentX(Number(e.target.value))}
+                          className="cv-slider"
+                        />
+                      </div>
+                    </div>
+
+                    {/* 阶梯导数列表 */}
+                    {higherDerivatives.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-white/12 p-4 text-center text-[11px] text-slate-400">
+                        请先在左侧输入或选中一个有效的初等函数
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-1.5">
+                        {higherDerivatives.map((item) => {
+                          const isHidden = hiddenDerivativeOrders.includes(item.order);
+                          const isFocused = focusedDerivativeOrder === item.order;
+                          const valAtProbe = !item.error && item.expression
+                            ? compileExpression(item.expression).evaluate(tangentX)
+                            : NaN;
+
+                          // 1 阶单调性 / 2 阶凹凸性简洁微标
+                          let geomTag = '';
+                          if (Number.isFinite(valAtProbe)) {
+                            if (item.order === 1) {
+                              geomTag = Math.abs(valAtProbe) < 1e-2 ? '驻点' : valAtProbe > 0 ? '递增' : '递减';
+                            } else if (item.order === 2) {
+                              geomTag = Math.abs(valAtProbe) < 1e-2 ? '拐点候选' : valAtProbe > 0 ? '凹向上' : '凹向下';
+                            }
+                          }
+
+                          return (
+                            <div
+                              key={item.order}
+                              data-testid={`higher-item-${item.order}`}
+                              onClick={() => !item.error && setFocusedDerivativeOrder(item.order)}
+                              className={`rounded-xl border p-2 transition cursor-pointer ${
+                                isFocused
+                                  ? 'border-white/35 bg-white/10 ring-1 ring-white/20'
+                                  : isHidden
+                                    ? 'border-white/5 bg-white/[0.015] opacity-55'
+                                    : 'border-white/8 bg-white/[0.03] hover:border-white/18'
+                              }`}
+                            >
+                              <div className="flex items-start gap-2">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleDerivativeOrderVisible(item.order);
+                                  }}
+                                  className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-black/25 hover:bg-white/10"
+                                  title={isHidden ? '显示该阶导数' : '隐藏该阶导数'}
+                                >
+                                  {isHidden ? (
+                                    <EyeOff className="h-3.5 w-3.5 text-slate-500" />
+                                  ) : (
+                                    <Eye className="h-3.5 w-3.5" style={{ color: item.color }} />
+                                  )}
+                                </button>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center justify-between gap-1 text-[10px]">
+                                    <span className="flex items-center gap-1.5 font-medium text-slate-200">
+                                      <span
+                                        className="h-2.5 w-1 rounded-full"
+                                        style={{ backgroundColor: item.color, boxShadow: `0 0 6px ${item.color}` }}
+                                      />
+                                      <span>{item.order} 阶导数</span>
+                                      {isFocused && <span className="rounded bg-white/15 px-1 text-[9px] text-white">聚焦中</span>}
+                                    </span>
+                                    {Number.isFinite(valAtProbe) && (
+                                      <span className="font-mono text-slate-300">{formatNumber(valAtProbe, 3)}</span>
+                                    )}
+                                  </div>
+                                  {item.error ? (
+                                    <p className="mt-1 text-[10px] text-amber-200/85">{item.error}</p>
+                                  ) : (
+                                    <div className="cv-no-scrollbar mt-1 overflow-x-auto text-[11px] text-slate-100">
+                                      <MathTex tex={`${item.label} = ${item.latex}`} />
+                                    </div>
+                                  )}
+                                  {(geomTag || item.isZero) && (
+                                    <div className="mt-1 flex items-center gap-1 text-[9px]">
+                                      {geomTag && (
+                                        <span className="rounded bg-white/8 px-1.5 py-0.5 text-slate-300">{geomTag}</span>
+                                      )}
+                                      {item.isZero && (
+                                        <span className="rounded bg-slate-500/20 px-1.5 py-0.5 text-slate-300">恒为零函数</span>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+
+            {/* =============== 泰勒展开与局部逼近模式 =============== */}
+            {mode === 'taylor' && (
+              <>
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2.5">
+                  {/* 经典示例一行快捷切换 */}
+                  <div>
+                    <div className="mb-1 text-[10px] text-slate-400">经典展开示例</div>
+                    <div className="flex flex-wrap gap-1">
+                      {[
+                        { label: 'sin(x)', expr: 'sin(x)', x0: 0 },
+                        { label: 'cos(x)', expr: 'cos(x)', x0: 0 },
+                        { label: 'eˣ', expr: 'exp(x)', x0: 0 },
+                        { label: 'ln(x)@1', expr: 'ln(x)', x0: 1 },
+                        { label: '1/(1-x)', expr: '1/(1-x)', x0: 0 },
+                      ].map((ex) => (
+                        <button
+                          key={ex.label}
+                          type="button"
+                          data-testid={`taylor-preset-${ex.label}`}
+                          onClick={() => {
+                            if (activeFn) {
+                              updateFunctionExpression(activeFn.id, ex.expr);
+                            } else {
+                              addFunction(ex.expr, 'primary');
+                            }
+                            setTaylorCenter(ex.x0);
+                          }}
+                          className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] text-slate-200 transition hover:border-teal-400/45 hover:bg-teal-500/15 hover:text-teal-100"
+                        >
+                          {ex.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
-                )}
 
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2.5">
+                  {/* 展开中心 x0 */}
                   <div>
-                    <div className="mb-1 flex justify-between text-[11px]">
-                      <span className="text-slate-400">切点横坐标 x</span>
-                      <span className="font-mono text-sky-300">{formatNumber(tangentX, 2)}</span>
+                    <div className="mb-1 flex items-center justify-between text-[11px]">
+                      <span className="text-slate-400">展开中心 x₀</span>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          step={0.1}
+                          value={taylorCenter}
+                          data-testid="taylor-center-input"
+                          onChange={(e) => setTaylorCenter(Number(e.target.value))}
+                          className="w-16 rounded border border-white/12 bg-black/35 px-1.5 py-0.5 text-right font-mono text-[11px] text-teal-200 outline-none focus:border-teal-400/50"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setTaylorCenter(0)}
+                          className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-300 hover:bg-white/10"
+                        >
+                          0
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTaylorCenter(1)}
+                          className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-300 hover:bg-white/10"
+                        >
+                          1
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTaylorCenter(Number((Math.PI / 2).toFixed(2)))}
+                          className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-300 hover:bg-white/10"
+                        >
+                          π/2
+                        </button>
+                      </div>
                     </div>
                     <input
                       type="range"
                       min={-5}
                       max={5}
                       step={0.05}
-                      value={tangentX}
-                      onChange={(e) => setTangentX(Number(e.target.value))}
+                      value={Math.max(-5, Math.min(5, taylorCenter))}
+                      onChange={(e) => setTaylorCenter(Number(e.target.value))}
                       className="cv-slider"
                     />
                   </div>
+
+                  {/* 展开阶数 n */}
                   <div>
-                    <div className="mb-1 flex justify-between text-[11px]">
-                      <span className="text-slate-400">割线步长 Δx → 0</span>
-                      <span className="font-mono text-amber-300">{formatNumber(secantDx, 3)}</span>
+                    <div className="mb-1 flex items-center justify-between text-[11px]">
+                      <span className="text-slate-400">展开阶数 n（0 ~ 10）</span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setTaylorOrder(taylorOrder - 1)}
+                          disabled={taylorOrder <= 0}
+                          className="flex h-5 w-5 items-center justify-center rounded border border-white/12 bg-white/5 text-slate-300 hover:bg-white/10 disabled:opacity-35"
+                          title="降低一阶"
+                        >
+                          <Minus className="h-3 w-3" />
+                        </button>
+                        <span
+                          data-testid="taylor-order-value"
+                          className="w-6 text-center font-mono text-xs font-semibold text-teal-200"
+                        >
+                          {taylorOrder}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setTaylorOrder(taylorOrder + 1)}
+                          disabled={taylorOrder >= 10}
+                          className="flex h-5 w-5 items-center justify-center rounded border border-white/12 bg-white/5 text-slate-300 hover:bg-white/10 disabled:opacity-35"
+                          title="提高一阶"
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
                     </div>
                     <input
                       type="range"
-                      min={0.01}
-                      max={2.5}
-                      step={0.01}
-                      value={secantDx}
-                      onChange={(e) => setSecantDx(Number(e.target.value))}
-                      className="cv-slider cv-slider-amber"
+                      min={0}
+                      max={10}
+                      step={1}
+                      value={taylorOrder}
+                      onChange={(e) => setTaylorOrder(Number(e.target.value))}
+                      className="cv-slider"
                     />
                   </div>
-                  <label className="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer">
-                    <span>同步形成导函数轨迹</span>
-                    <input
-                      type="checkbox"
-                      checked={showDerivativeTrace}
-                      onChange={(e) => setShowDerivativeTrace(e.target.checked)}
-                      className="accent-purple-500"
-                    />
-                  </label>
+
+                  <div className="flex flex-col gap-1.5 pt-0.5 text-[11px] text-slate-300">
+                    <label className="flex items-center justify-between cursor-pointer">
+                      <span>显示余项误差带</span>
+                      <input
+                        type="checkbox"
+                        checked={showTaylorErrorBand}
+                        onChange={(e) => setShowTaylorErrorBand(e.target.checked)}
+                        className="accent-teal-400"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between cursor-pointer">
+                      <span>对比上一阶 Tₙ₋₁（虚线）</span>
+                      <input
+                        type="checkbox"
+                        checked={showTaylorPrevOrder}
+                        onChange={(e) => setShowTaylorPrevOrder(e.target.checked)}
+                        className="accent-teal-400"
+                      />
+                    </label>
+                  </div>
                 </div>
 
-                {derivativeResult && derivativeResult.steps.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[10px] text-slate-400">符号求导步骤</div>
-                    {derivativeResult.steps.map((st, idx) => (
-                      <div key={idx} className="rounded-xl border border-white/8 bg-white/[0.025] p-2.5">
-                        <div className="text-[10px] font-medium text-purple-300">{idx + 1}. {st.rule}</div>
-                        <p className="mt-0.5 text-[10px] text-slate-400">{st.description}</p>
-                        <div className="mt-1 overflow-x-auto overflow-y-hidden py-0.5 text-slate-100">
-                          <MathTex tex={st.latex} />
+                {/* 多项式结果卡 */}
+                {taylorResult ? (
+                  !taylorResult.isValidAtCenter ? (
+                    <div
+                      data-testid="taylor-error"
+                      className="flex items-start gap-2 rounded-xl border border-rose-400/40 bg-rose-500/10 p-3 text-[11px] leading-relaxed text-rose-200"
+                    >
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>{taylorResult.error}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="rounded-xl border border-teal-400/35 bg-teal-500/10 p-3">
+                        <div className="mb-1 flex items-center justify-between text-[10px] text-teal-200">
+                          <span>{taylorResult.order} 阶泰勒多项式</span>
+                          {Number.isFinite(taylorResult.maxErrorNearCenter) && (
+                            <span className="font-mono text-slate-300">
+                              ±1 误差 {taylorResult.maxErrorNearCenter < 1e-3
+                                ? taylorResult.maxErrorNearCenter.toExponential(1)
+                                : formatNumber(taylorResult.maxErrorNearCenter, 4)}
+                            </span>
+                          )}
                         </div>
+                        <div className="cv-no-scrollbar overflow-x-auto text-teal-100">
+                          <MathTex display tex={`T_{${taylorResult.order}}(x) = ${taylorResult.polynomialLatex}`} />
+                        </div>
+                        {taylorResult.note && (
+                          <p className="mt-1.5 text-[10px] leading-snug text-amber-200/85">{taylorResult.note}</p>
+                        )}
                       </div>
-                    ))}
+
+                      {/* 默认折叠的逐项导数明细 */}
+                      <div className="rounded-xl border border-white/10 bg-white/[0.025] overflow-hidden">
+                        <button
+                          type="button"
+                          data-testid="taylor-terms-toggle"
+                          onClick={() => setTaylorTermsOpen((v) => !v)}
+                          className="flex w-full items-center justify-between px-3 py-2 text-[11px] text-slate-300 transition hover:bg-white/[0.04]"
+                        >
+                          <span>查看逐项导数明细（共 {taylorResult.terms.length} 项）</span>
+                          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${taylorTermsOpen ? 'rotate-180' : ''}`} />
+                        </button>
+                        {taylorTermsOpen && (
+                          <div className="cv-scroll max-h-56 divide-y divide-white/8 overflow-y-auto border-t border-white/8 px-2.5 py-1.5">
+                            {taylorResult.terms.map((term) => (
+                              <div key={term.order} className="py-1.5 text-[10px]">
+                                <div className="flex items-center justify-between gap-2 text-slate-400">
+                                  <span className="font-medium text-teal-300">k = {term.order}</span>
+                                  <span className="font-mono text-slate-300">
+                                    f⁽{term.order}⁾({formatNumber(taylorResult.center, 2)}) = {formatNumber(term.derivativeAtCenter, 4)}
+                                  </span>
+                                </div>
+                                <div className="cv-no-scrollbar mt-0.5 overflow-x-auto text-slate-100">
+                                  <MathTex tex={`\\text{项}_{${term.order}} = ${term.termLatex}`} />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )
+                ) : (
+                  <div className="rounded-xl border border-dashed border-white/12 p-4 text-center text-[11px] text-slate-400">
+                    请先输入函数或点击上方经典示例开始泰勒展开
                   </div>
                 )}
               </>

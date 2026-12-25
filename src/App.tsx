@@ -47,7 +47,12 @@ export function App() {
         e.preventDefault();
         if (store.mode === 'derivative') store.setTangentAnimating(!store.isTangentAnimating);
         else if (store.mode === 'riemann') store.setRiemannAnimating(!store.isRiemannAnimating);
-        else store.togglePaused();
+        else if (store.mode === 'taylor') {
+          if (!store.isTaylorAnimating && store.taylorOrder >= 10) {
+            store.setTaylorOrder(0);
+          }
+          store.setTaylorAnimating(!store.isTaylorAnimating);
+        } else store.togglePaused();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         store.undoStroke();

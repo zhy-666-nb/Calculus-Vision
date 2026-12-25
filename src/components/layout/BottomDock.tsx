@@ -5,6 +5,7 @@ import {
   Compass,
   GitBranch,
   Hand,
+  Layers,
   MousePointer2,
   Pause,
   PenTool,
@@ -23,6 +24,7 @@ import type { LabMode } from '../../types/calculus';
 const MODES: { id: LabMode; label: string; icon: typeof Compass; accent: string }[] = [
   { id: 'explore', label: '探索', icon: Compass, accent: 'text-sky-300 bg-sky-500/20 border-sky-400/40' },
   { id: 'derivative', label: '求导', icon: Activity, accent: 'text-purple-300 bg-purple-500/20 border-purple-400/40' },
+  { id: 'taylor', label: '泰勒', icon: Layers, accent: 'text-teal-300 bg-teal-500/20 border-teal-400/40' },
   { id: 'integral', label: '积分', icon: Sigma, accent: 'text-amber-300 bg-amber-500/20 border-amber-400/40' },
   { id: 'riemann', label: '黎曼和', icon: BarChart3, accent: 'text-sky-200 bg-sky-500/20 border-sky-400/40' },
   { id: 'ftc', label: '基本定理', icon: GitBranch, accent: 'text-emerald-300 bg-emerald-500/20 border-emerald-400/40' },
@@ -46,18 +48,29 @@ export function BottomDock() {
   const setTangentAnimating = useLabStore((s) => s.setTangentAnimating);
   const isRiemannAnimating = useLabStore((s) => s.isRiemannAnimating);
   const setRiemannAnimating = useLabStore((s) => s.setRiemannAnimating);
+  const isTaylorAnimating = useLabStore((s) => s.isTaylorAnimating);
+  const setTaylorAnimating = useLabStore((s) => s.setTaylorAnimating);
+  const taylorOrder = useLabStore((s) => s.taylorOrder);
+  const setTaylorOrder = useLabStore((s) => s.setTaylorOrder);
   const activeGesture = useLabStore((s) => s.activeGesture);
   const gestureLabel = useLabStore((s) => s.gestureLabel);
   const setSettingsOpen = useLabStore((s) => s.setSettingsOpen);
 
   const isAnimating =
-    (mode === 'derivative' && isTangentAnimating) || (mode === 'riemann' && isRiemannAnimating);
+    (mode === 'derivative' && isTangentAnimating) ||
+    (mode === 'riemann' && isRiemannAnimating) ||
+    (mode === 'taylor' && isTaylorAnimating);
 
   const handleTogglePlay = () => {
     if (mode === 'derivative') {
       setTangentAnimating(!isTangentAnimating);
     } else if (mode === 'riemann') {
       setRiemannAnimating(!isRiemannAnimating);
+    } else if (mode === 'taylor') {
+      if (!isTaylorAnimating && taylorOrder >= 10) {
+        setTaylorOrder(0);
+      }
+      setTaylorAnimating(!isTaylorAnimating);
     } else {
       setMode('derivative');
       setTangentAnimating(true);
@@ -175,7 +188,7 @@ export function BottomDock() {
         )}
 
         {/* 动画播放控制 */}
-        {(mode === 'derivative' || mode === 'riemann') && (
+        {(mode === 'derivative' || mode === 'riemann' || mode === 'taylor') && (
           <>
             <div className="mx-1 h-5 w-px bg-white/12" />
             <button
@@ -185,7 +198,9 @@ export function BottomDock() {
               title="播放/暂停微积分演示动画 (Space)"
             >
               {isAnimating ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              <span>{isAnimating ? '暂停' : mode === 'riemann' ? '细分动画' : '切线动画'}</span>
+              <span>
+                {isAnimating ? '暂停' : mode === 'riemann' ? '细分动画' : mode === 'taylor' ? '逐阶逼近' : '切线动画'}
+              </span>
             </button>
           </>
         )}

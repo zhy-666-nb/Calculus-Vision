@@ -15,6 +15,7 @@ import type { LabMode } from '../../types/calculus';
 const MODE_LABELS: Record<LabMode, string> = {
   explore: '探索与拟合',
   derivative: '求导与切线',
+  taylor: '泰勒展开',
   integral: '不定积分',
   riemann: '黎曼和',
   ftc: '微积分基本定理',

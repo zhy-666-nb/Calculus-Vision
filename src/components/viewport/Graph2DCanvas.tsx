@@ -26,7 +26,7 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<Graph2DEngine>(new Graph2DEngine());
   const dragStateRef = useRef<{
-    kind: 'none' | 'pan' | 'draw' | 'tangent' | 'boundA' | 'boundB';
+    kind: 'none' | 'pan' | 'draw' | 'tangent' | 'boundA' | 'boundB' | 'taylorCenter';
     startPx: Point2D;
     startViewport: { xMin: number; xMax: number; yMin: number; yMax: number };
     stroke: Point2D[];
@@ -45,7 +45,7 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
   } | null>(null);
   const airDrawingRef = useRef<{
     active: boolean;
-    mode: 'none' | 'draw' | 'tangent' | 'boundA' | 'boundB';
+    mode: 'none' | 'draw' | 'tangent' | 'boundA' | 'boundB' | 'taylorCenter';
     stroke: Point2D[];
     lastActiveMs: number;
   }>({
@@ -78,6 +78,7 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
     let frameCount = 0;
     let animDir = -1;
     let riemannAccum = 0;
+    let taylorAccum = 0;
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -141,6 +142,21 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
         }
       }
 
+      // 自动动画推进：泰勒展开逐阶逼近（每 0.75s 递增一阶，到 10 阶自动停止）
+      if (store.mode === 'taylor' && store.isTaylorAnimating && !store.isPaused) {
+        taylorAccum += dtSec;
+        if (taylorAccum >= 0.75) {
+          taylorAccum = 0;
+          if (store.taylorOrder >= 10) {
+            store.setTaylorAnimating(false);
+          } else {
+            store.setTaylorOrder(store.taylorOrder + 1);
+          }
+        }
+      } else {
+        taylorAccum = 0;
+      }
+
       // 处理空中手势落笔：支持 240ms 松笔防抖缓冲，防止短暂丢帧断笔
       const air = airCursorRef.current;
       const shouldDrawOrDrag = air.isDrawing || air.isPinching;
@@ -162,6 +178,14 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
             } else if (store.mode === 'derivative') {
               airDrawingRef.current.mode = 'tangent';
               store.setTangentX(wp.x);
+            } else if (store.mode === 'taylor') {
+              const px0 = worldToScreen(store.taylorCenter, 0, store.viewport, w, h).x;
+              if (Math.abs(pxAir - px0) < 52) {
+                airDrawingRef.current.mode = 'taylorCenter';
+              } else {
+                airDrawingRef.current.mode = 'draw';
+                airDrawingRef.current.stroke = [wp];
+              }
             } else if (store.mode === 'riemann') {
               const pa = worldToScreen(store.riemannA, 0, store.viewport, w, h);
               const pb = worldToScreen(store.riemannB, 0, store.viewport, w, h);
@@ -179,6 +203,8 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
             }
           } else if (airDrawingRef.current.mode === 'tangent') {
             store.setTangentX(Number(wp.x.toFixed(2)));
+          } else if (airDrawingRef.current.mode === 'taylorCenter') {
+            store.setTaylorCenter(Number(wp.x.toFixed(2)));
           } else if (airDrawingRef.current.mode === 'boundA') {
             store.setRiemannBounds(Number(wp.x.toFixed(2)), store.riemannB);
           } else if (airDrawingRef.current.mode === 'boundB') {
@@ -232,6 +258,15 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
           tangentX: store.tangentX,
           secantDx: store.secantDx,
           showDerivativeTrace: store.showDerivativeTrace,
+          derivativeSubView: store.derivativeSubView,
+          higherDerivatives: store.higherDerivatives,
+          hiddenDerivativeOrders: store.hiddenDerivativeOrders,
+          focusedDerivativeOrder: store.focusedDerivativeOrder,
+          taylorCenter: store.taylorCenter,
+          taylorResult: store.taylorResult,
+          taylorPrevResult: store.taylorPrevResult,
+          showTaylorErrorBand: store.showTaylorErrorBand,
+          showTaylorPrevOrder: store.showTaylorPrevOrder,
           integralConstantC: store.integralConstantC,
           showAntiderivativeFamily: store.showAntiderivativeFamily,
           riemannA: store.riemannA,
@@ -299,12 +334,22 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
       }
     }
 
-    // 切线模式点击画布可直接拖动切点 x
+    // 泰勒展开模式：点击展开中心竖线或手柄附近可直接左右拖动 x0
+    if (store.mode === 'taylor' && e.button === 0 && store.toolMode !== 'draw') {
+      const px0 = worldToScreen(store.taylorCenter, 0, vp, w, h).x;
+      if (Math.abs(px - px0) < 22) {
+        dragStateRef.current.kind = 'taylorCenter';
+        return;
+      }
+    }
+
+    // 切线 / 高阶导数探针模式点击画布可直接拖动探针 x
     if (store.mode === 'derivative' && (store.toolMode === 'tangent' || store.toolMode === 'pan')) {
       const wp = screenToWorld(px, py, vp, w, h);
       if (e.button === 0 && !e.altKey) {
         const curPt = worldToScreen(store.tangentX, 0, vp, w, h);
-        if (store.toolMode === 'tangent' && Math.abs(px - curPt.x) < 26) {
+        const hitRadius = store.derivativeSubView === 'higher' ? 22 : 26;
+        if ((store.toolMode === 'tangent' || store.derivativeSubView === 'higher') && Math.abs(px - curPt.x) < hitRadius) {
           dragStateRef.current.kind = 'tangent';
           return;
         }
@@ -386,6 +431,12 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
     if (ds.kind === 'tangent') {
       const wp = screenToWorld(px, py, store.viewport, w, h);
       store.setTangentX(wp.x);
+      return;
+    }
+
+    if (ds.kind === 'taylorCenter') {
+      const wp = screenToWorld(px, py, store.viewport, w, h);
+      store.setTaylorCenter(Number(wp.x.toFixed(2)));
       return;
     }
 
