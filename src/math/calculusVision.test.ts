@@ -9,6 +9,7 @@ import { fitCurveFromPoints } from './curveFitter';
 import { computeRevolution } from './revolution';
 import { formatExactValue } from './symbolic';
 import { buildFTCTable } from './ftc';
+import { applyKeypadEdit, MATH_KEYPAD_KEYS } from './keypad';
 import { useLabStore } from '../store/useLabStore';
 import { GestureStateMachine, type HandLandmark } from '../vision/gestureStateMachine';
 import { OneEuroFilter2D } from '../vision/filters';
@@ -446,5 +447,32 @@ describe('Calculus Vision 十大验收测试与核心算法', () => {
     after.updateFunctionExpression('', 'x^2');
     expect(useLabStore.getState().functions.length).toBe(1);
     expect(useLabStore.getState().functions[0].expression).toBe('x^2');
+  });
+
+  it('扩展：内联数学键盘支持光标落括号内、选区包裹、平方与退格', () => {
+    const byId = (id: string) => MATH_KEYPAD_KEYS.find((k) => k.id === id)!;
+
+    // 插入 sin() 时光标自动落入括号中央
+    const r1 = applyKeypadEdit('', 0, 0, byId('sin'));
+    expect(r1.value).toBe('sin()');
+    expect(r1.selectionStart).toBe(4);
+    expect(r1.selectionEnd).toBe(4);
+
+    // 选中 x 后点 sin 自动包裹为 sin(x)
+    const r2 = applyKeypadEdit('2*x+1', 2, 3, byId('sin'));
+    expect(r2.value).toBe('2*sin(x)+1');
+
+    // 插入 □²、π、退格与清空
+    const r3 = applyKeypadEdit('sin(x)', 6, 6, byId('sq'));
+    expect(r3.value).toBe('sin(x)^2');
+
+    const r4 = applyKeypadEdit('2*', 2, 2, byId('pi'));
+    expect(r4.value).toBe('2*pi');
+
+    const r5 = applyKeypadEdit('x^2', 3, 3, byId('bksp'));
+    expect(r5.value).toBe('x^');
+
+    const r6 = applyKeypadEdit('sin(x)', 0, 0, byId('clear'));
+    expect(r6.value).toBe('');
   });
 });

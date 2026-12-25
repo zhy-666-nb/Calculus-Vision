@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, CheckCircle2, Sparkles, AlertTriangle, X } from 'lucide-react';
 import { useLabStore } from '../../store/useLabStore';
+import { MathExpressionInput } from '../common/MathExpressionInput';
 import { MathTex } from '../common/MathTex';
 import { formatNumber } from '../../math/symbolic';
 
@@ -554,23 +555,27 @@ export function RightPanel() {
             {mode === 'revolution' && (
               <>
                 <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2.5">
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-2">
                     <div>
-                      <label className="mb-0.5 block text-[10px] text-sky-300">上边界 f(x)</label>
-                      <input
+                      <label className="mb-1 block text-[10px] text-sky-300">上边界 f(x)</label>
+                      <MathExpressionInput
                         value={revConfig.upperExpr}
-                        onChange={(e) => updateRev({ upperExpr: e.target.value })}
-                        data-testid="rev-upper"
-                        className="w-full rounded-lg border border-white/12 bg-black/35 px-2 py-1 font-mono text-xs text-slate-100"
+                        onChange={(val) => updateRev({ upperExpr: val })}
+                        color="#38bdf8"
+                        compact
+                        testId="rev-upper"
+                        ariaLabel="上边界函数"
                       />
                     </div>
                     <div>
-                      <label className="mb-0.5 block text-[10px] text-emerald-300">下边界 g(x)</label>
-                      <input
+                      <label className="mb-1 block text-[10px] text-emerald-300">下边界 g(x)</label>
+                      <MathExpressionInput
                         value={revConfig.lowerExpr}
-                        onChange={(e) => updateRev({ lowerExpr: e.target.value })}
-                        data-testid="rev-lower"
-                        className="w-full rounded-lg border border-white/12 bg-black/35 px-2 py-1 font-mono text-xs text-slate-100"
+                        onChange={(val) => updateRev({ lowerExpr: val })}
+                        color="#34d399"
+                        compact
+                        testId="rev-lower"
+                        ariaLabel="下边界函数"
                       />
                     </div>
                   </div>
