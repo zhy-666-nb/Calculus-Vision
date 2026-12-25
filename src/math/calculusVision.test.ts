@@ -10,6 +10,7 @@ import { computeRevolution } from './revolution';
 import { formatExactValue } from './symbolic';
 import { buildFTCTable } from './ftc';
 import { applyKeypadEdit, MATH_KEYPAD_KEYS } from './keypad';
+import { clampPanelSize } from '../hooks/useResizablePanel';
 import { useLabStore } from '../store/useLabStore';
 import { GestureStateMachine, type HandLandmark } from '../vision/gestureStateMachine';
 import { OneEuroFilter2D } from '../vision/filters';
@@ -474,5 +475,14 @@ describe('Calculus Vision 十大验收测试与核心算法', () => {
 
     const r6 = applyKeypadEdit('sin(x)', 0, 0, byId('clear'));
     expect(r6.value).toBe('');
+  });
+
+  it('扩展：面板自定义尺寸夹紧工具处理正常范围与异常边界', () => {
+    expect(clampPanelSize(340, 260, 520)).toBe(340);
+    expect(clampPanelSize(120, 260, 520)).toBe(260);
+    expect(clampPanelSize(880, 260, 520)).toBe(520);
+    expect(clampPanelSize(319.6, 260, 520)).toBe(320);
+    expect(clampPanelSize(Number.NaN, 180, 600)).toBe(180);
+    expect(clampPanelSize(400, 300, 200)).toBe(300);
   });
 });

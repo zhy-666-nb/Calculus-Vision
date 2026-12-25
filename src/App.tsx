@@ -6,6 +6,7 @@ import { RightPanel } from './components/layout/RightPanel';
 import { BottomDock } from './components/layout/BottomDock';
 import { SettingsModal } from './components/layout/SettingsModal';
 import { Graph2DCanvas, type AirCursorRefState } from './components/viewport/Graph2DCanvas';
+import { CurveLegend } from './components/viewport/CurveLegend';
 import { FTCViewport } from './components/viewport/FTCViewport';
 import { SolidRevolutionView } from './components/viewport/SolidRevolutionView';
 import { CameraPiP } from './components/vision/CameraPiP';
@@ -98,6 +99,9 @@ export function App() {
 
       {/* 顶部悬浮栏 */}
       <TopBar onExportPng={handleExportPng} />
+
+      {/* 左侧函数面板收起时的左上角曲线颜色图例 */}
+      <CurveLegend />
 
       {/* 左侧函数与历史面板 */}
       <LeftPanel />

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChevronDown, Eye, EyeOff, FolderOpen, History, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useLabStore } from '../../store/useLabStore';
+import { useResizablePanel } from '../../hooks/useResizablePanel';
 import { MathExpressionInput } from '../common/MathExpressionInput';
 import { MathTex } from '../common/MathTex';
 
@@ -41,6 +42,18 @@ export function LeftPanel() {
   const [examplesOpen, setExamplesOpen] = useState(false);
   const [newlyAddedId, setNewlyAddedId] = useState<string | null>(null);
 
+  const resize = useResizablePanel({
+    storageKey: 'left',
+    defaultDesktopWidth: 320,
+    minDesktopWidth: 260,
+    maxDesktopWidth: 520,
+    defaultMobileHeightRatio: 0.56,
+    minMobileHeight: 180,
+    closeThreshold: 140,
+    edge: 'right',
+    onClose: () => setLeftPanelOpen(false),
+  });
+
   const handleAddFunction = () => {
     const item = addFunction('', 'primary');
     setNewlyAddedId(item.id);
@@ -64,11 +77,47 @@ export function LeftPanel() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 24 }}
           transition={{ duration: 0.22, ease: 'easeOut' }}
-          className="cv-glass fixed inset-x-2.5 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 flex max-h-[60dvh] w-auto flex-col overflow-hidden rounded-2xl lg:inset-x-auto lg:top-16 lg:bottom-20 lg:left-4 lg:max-h-none lg:w-80"
+          style={resize.sizeStyle}
+          data-testid="left-panel"
+          className={`cv-glass fixed inset-x-2.5 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 flex w-auto flex-col overflow-hidden rounded-2xl lg:inset-x-auto lg:top-16 lg:bottom-20 lg:left-4 ${
+            resize.isDragging ? 'select-none' : ''
+          }`}
         >
-          {/* 移动端抽屉拖拽指示条 */}
-          <div className="flex items-center justify-center pt-1.5 lg:hidden">
-            <span className="h-1 w-9 rounded-full bg-white/20" />
+          {/* 移动端抽屉顶部拖拽调整高度手柄（支持双击切三档高度、下滑收起） */}
+          <div
+            {...resize.mobileHandleProps}
+            data-testid="left-resize-handle"
+            className="flex h-7 shrink-0 cursor-ns-resize touch-none select-none flex-col items-center justify-center gap-0.5 lg:hidden"
+            title="上下拖动调整高度，双击切换档位，下拉收起"
+          >
+            <span
+              className={`h-1 rounded-full transition-all ${
+                resize.isNearClose
+                  ? 'w-12 bg-rose-400/85'
+                  : resize.isDragging
+                    ? 'w-14 bg-sky-300/90'
+                    : 'w-10 bg-white/25 hover:bg-white/40'
+              }`}
+            />
+            {resize.isNearClose && (
+              <span className="text-[9px] leading-none text-rose-300">松开收起面板</span>
+            )}
+          </div>
+
+          {/* 桌面端右侧内边缘左右拖拽调整宽度条（双击恢复默认宽度） */}
+          <div
+            {...resize.desktopHandleProps}
+            data-testid="left-desktop-resize-handle"
+            className="group absolute inset-y-3 right-0 z-30 hidden w-2.5 cursor-ew-resize touch-none items-center justify-center lg:flex"
+            title="左右拖动调整面板宽度，双击恢复默认"
+          >
+            <span
+              className={`h-12 w-0.5 rounded-full transition-all ${
+                resize.isDragging
+                  ? 'h-24 bg-sky-400/90 shadow-[0_0_8px_rgba(56,189,248,0.8)]'
+                  : 'bg-white/0 group-hover:bg-sky-300/60'
+              }`}
+            />
           </div>
 
           {/* 顶部分段标签 */}
