@@ -1,0 +1,28 @@
+# 依赖与构建产物
+node_modules/
+dist/
+dist-ssr/
+*.local
+*.tsbuildinfo
+
+# MediaPipe WASM 运行时（体积约 63MB，可通过 postinstall / npm run sync:mediapipe 自动从 node_modules 同步）
+# 保留 public/mediapipe/hand_landmarker.task（约 7.5MB）以便克隆后离线即用
+public/mediapipe/wasm/
+
+# 日志与临时文件
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# 环境变量与密钥
+.env
+.env.*
+!.env.example
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

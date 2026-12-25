@@ -1,0 +1,49 @@
+{
+  "name": "calculus-vision",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zhy-666-nb/Calculus-Vision.git"
+  },
+  "description": "基于摄像头手势识别的交互式微积分可视化空间数学实验室",
+  "scripts": {
+    "dev": "vite --port 5173 --host",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --port 4173",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "sync:mediapipe": "node scripts/sync-mediapipe.mjs",
+    "postinstall": "node scripts/sync-mediapipe.mjs"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "latest",
+    "@react-three/drei": "latest",
+    "@react-three/fiber": "latest",
+    "framer-motion": "latest",
+    "katex": "latest",
+    "lucide-react": "latest",
+    "mathjs": "latest",
+    "nerdamer": "latest",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "three": "latest",
+    "zustand": "latest"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "latest",
+    "@types/katex": "latest",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "latest",
+    "@vitejs/plugin-react": "latest",
+    "jsdom": "latest",
+    "tailwindcss": "latest",
+    "typescript": "^5.8.0",
+    "vite": "latest",
+    "vitest": "latest"
+  }
+}

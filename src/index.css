@@ -1,0 +1,143 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --cv-bg: #05070b;
+    --cv-panel: rgba(11, 16, 26, 0.72);
+    --cv-panel-strong: rgba(10, 14, 24, 0.88);
+    --cv-border: rgba(148, 163, 184, 0.14);
+    --cv-border-glow: rgba(56, 189, 248, 0.35);
+    --cv-primary: #38bdf8;
+    --cv-derivative: #a855f7;
+    --cv-integral: #f59e0b;
+    --cv-secondary: #34d399;
+    --cv-negative: #fb7185;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background: var(--cv-bg);
+    color: #e2e8f0;
+    font-family:
+      "Inter",
+      "PingFang SC",
+      "Microsoft YaHei UI",
+      "Microsoft YaHei",
+      system-ui,
+      -apple-system,
+      sans-serif;
+    overflow: hidden;
+  }
+}
+
+.cv-glass {
+  background: var(--cv-panel);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid var(--cv-border);
+  box-shadow:
+    0 12px 40px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.cv-glass-strong {
+  background: var(--cv-panel-strong);
+  backdrop-filter: blur(28px) saturate(150%);
+  -webkit-backdrop-filter: blur(28px) saturate(150%);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  box-shadow:
+    0 16px 48px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* 自定义精细滚动条 */
+.cv-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.cv-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cv-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+
+.cv-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.45);
+}
+
+/* 数学公式容器排版微调 */
+.katex-display {
+  margin: 0.35em 0 !important;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.katex {
+  font-size: 1.02em;
+  color: inherit;
+}
+
+/* 自定义滑块样式 */
+input[type="range"].cv-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.22);
+  outline: none;
+}
+
+input[type="range"].cv-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #f8fafc;
+  border: 2px solid var(--cv-primary);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+input[type="range"].cv-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+input[type="range"].cv-slider-purple::-webkit-slider-thumb {
+  border-color: var(--cv-derivative);
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.65);
+}
+
+input[type="range"].cv-slider-amber::-webkit-slider-thumb {
+  border-color: var(--cv-integral);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.65);
+}
+
+input[type="range"].cv-slider-emerald::-webkit-slider-thumb {
+  border-color: var(--cv-secondary);
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.65);
+}
+
+/* 顶部呼吸光斑 */
+.cv-ambient-glow {
+  background:
+    radial-gradient(ellipse 50% 35% at 25% 15%, rgba(56, 189, 248, 0.08), transparent 70%),
+    radial-gradient(ellipse 45% 35% at 78% 18%, rgba(168, 85, 247, 0.07), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 50% 90%, rgba(245, 158, 11, 0.045), transparent 70%),
+    #05070b;
+}
