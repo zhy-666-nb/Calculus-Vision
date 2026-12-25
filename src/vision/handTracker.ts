@@ -10,8 +10,9 @@ export const HAND_CONNECTIONS: [number, number][] = [
   [13, 17], [0, 17], [17, 18], [18, 19], [19, 20], // 小指
 ];
 
-const LOCAL_WASM_PATH = '/mediapipe/wasm';
-const LOCAL_MODEL_PATH = '/mediapipe/hand_landmarker.task';
+// 基于 Vite BASE_URL 拼接资源路径，同时兼容本地 / 与 GitHub Pages /Calculus-Vision/
+const LOCAL_WASM_PATH = import.meta.env.BASE_URL + 'mediapipe/wasm';
+const LOCAL_MODEL_PATH = import.meta.env.BASE_URL + 'mediapipe/hand_landmarker.task';
 const CDN_WASM_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm';
 const CDN_MODEL_PATH =
   'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
