@@ -84,7 +84,7 @@ export function App() {
   };
 
   return (
-    <div className="cv-ambient-glow relative h-screen w-screen overflow-hidden text-slate-100">
+    <div className="cv-ambient-glow relative h-[100dvh] w-screen overflow-hidden text-slate-100">
       {/* 中央全屏数学交互空间 */}
       <main className="h-full w-full">
         {mode === 'revolution' ? (
@@ -112,7 +112,7 @@ export function App() {
       <CameraPiP airCursorRef={airCursorRef} />
 
       {/* 设置与手势速查弹窗 */}
-      <SettingsModal />
+      <SettingsModal onExportPng={handleExportPng} />
 
       {/* 柔和状态提示 Toast */}
       <AnimatePresence>

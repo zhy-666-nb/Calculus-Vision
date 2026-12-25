@@ -258,9 +258,9 @@ export function FTCViewport() {
 
   return (
     <div
-      className={`flex h-full w-full flex-col gap-3 pt-16 pb-20 transition-all duration-200 ${
-        leftPanelOpen ? 'pl-[19.5rem]' : 'pl-4'
-      } ${rightPanelOpen ? 'pr-[21.5rem]' : 'pr-4'}`}
+      className={`flex h-full w-full flex-col gap-2.5 px-2.5 pt-[calc(3.5rem+env(safe-area-inset-top))] pb-[calc(4.75rem+env(safe-area-inset-bottom))] transition-all duration-200 lg:gap-3 lg:pt-16 lg:pb-20 ${
+        leftPanelOpen ? 'lg:pl-[19.5rem]' : 'lg:pl-4'
+      } ${rightPanelOpen ? 'lg:pr-[21.5rem]' : 'lg:pr-4'}`}
     >
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-2">
         {/* 左图：累计积分区域 */}
@@ -305,9 +305,9 @@ export function FTCViewport() {
       </div>
 
       {/* 同步验证栏 */}
-      <div className="cv-glass flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-3 text-xs">
-        <div className="flex items-center gap-3">
-          <span className="text-slate-400">拖动积分上限 x：</span>
+      <div className="cv-glass flex flex-col gap-2 rounded-2xl px-3.5 py-2.5 text-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4 sm:px-5 sm:py-3">
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          <span className="shrink-0 text-slate-400">上限 x：</span>
           <input
             type="range"
             min={xMin}
@@ -315,16 +315,16 @@ export function FTCViewport() {
             step={0.05}
             value={ftcX}
             onChange={(e) => setFtcX(Number(e.target.value))}
-            className="cv-slider cv-slider-amber w-44"
+            className="cv-slider cv-slider-amber min-w-0 flex-1 sm:w-44"
           />
-          <span className="font-mono text-amber-300 w-12">{formatNumber(ftcX, 2)}</span>
+          <span className="w-11 shrink-0 text-right font-mono text-amber-300">{formatNumber(ftcX, 2)}</span>
         </div>
-        <div className="flex items-center gap-6">
-          <div>
-            <span className="text-slate-400">累计积分值 </span>
-            <span className="font-mono text-amber-300">F({formatNumber(ftcX, 2)}) = {formatNumber(currentIntegral, 4)}</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:gap-6 sm:text-xs">
+          <div className="whitespace-nowrap">
+            <span className="text-slate-400">累计积分 </span>
+            <span className="font-mono text-amber-300">F({formatNumber(ftcX, 2)})={formatNumber(currentIntegral, 4)}</span>
           </div>
-          <div className="flex items-center gap-2 rounded-lg border border-purple-500/30 bg-purple-500/10 px-3 py-1">
+          <div className="flex items-center gap-2 overflow-x-auto whitespace-nowrap rounded-lg border border-purple-500/30 bg-purple-500/10 px-2.5 py-1">
             <MathTex tex={`F'(${formatNumber(ftcX, 2)}) = f(${formatNumber(ftcX, 2)}) = ${formatNumber(currentFx, 4)}`} className="text-purple-200" />
           </div>
         </div>

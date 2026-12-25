@@ -369,8 +369,8 @@ export function CameraPiP({ airCursorRef }: CameraPiPProps) {
     };
   }, []);
 
-  const dockRightClass = rightPanelOpen ? 'right-[21.5rem]' : 'right-4';
-  const dockBottomClass = mode === 'ftc' ? 'bottom-[7.5rem]' : 'bottom-20';
+  const dockRightClass = rightPanelOpen ? 'lg:right-[21.5rem]' : 'lg:right-4';
+  const dockBottomClass = mode === 'ftc' ? 'lg:bottom-[7.5rem]' : 'lg:bottom-20';
 
   const handleToggleButton = () => {
     if (cameraStatus === 'active' || cameraStatus === 'loading') {
@@ -381,14 +381,14 @@ export function CameraPiP({ airCursorRef }: CameraPiPProps) {
     }
   };
 
-  // 注意：隐藏预览窗时仍保留 video 节点在 DOM 中以便继续追踪（用 sr-only/hidden 视觉隐藏）
+  // 注意：隐藏预览窗时仍保留 video 节点在 DOM 中以便继续追踪（移动端隐藏时不悬浮额外胶囊，可点顶栏「体感」开启）
   if (!gestureSettings.showCameraPiP) {
     return (
       <>
         <video ref={videoRef} playsInline muted className="hidden" />
         <button
           onClick={() => updateGestureSettings({ showCameraPiP: true })}
-          className={`cv-glass fixed ${dockRightClass} ${dockBottomClass} z-30 flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-slate-300 hover:border-sky-400/50 hover:text-white transition-all duration-200`}
+          className={`cv-glass fixed z-30 hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-slate-300 transition-all duration-200 hover:border-sky-400/50 hover:text-white lg:flex ${dockRightClass} ${dockBottomClass}`}
           title="显示摄像头与手势窗"
         >
           <Eye className="h-3.5 w-3.5" />
@@ -399,7 +399,9 @@ export function CameraPiP({ airCursorRef }: CameraPiPProps) {
   }
 
   return (
-    <div className={`cv-glass fixed ${dockRightClass} ${dockBottomClass} z-30 w-48 overflow-hidden rounded-2xl transition-all duration-200`}>
+    <div
+      className={`cv-glass fixed top-[calc(3.65rem+env(safe-area-inset-top))] right-2.5 z-30 w-36 overflow-hidden rounded-2xl transition-all duration-200 lg:top-auto lg:w-48 ${dockRightClass} ${dockBottomClass}`}
+    >
       <div className="flex items-center justify-between border-b border-white/10 px-2.5 py-1.5 text-[11px]">
         <div className="flex items-center gap-1.5">
           <span

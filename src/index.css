@@ -23,6 +23,7 @@
   #root {
     width: 100%;
     height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     background: var(--cv-bg);
@@ -76,6 +77,16 @@
 
 .cv-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(56, 189, 248, 0.45);
+}
+
+/* 隐藏滚动条但保留滑动能力（移动端底部 Dock / 公式条） */
+.cv-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.cv-no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* 数学公式容器排版微调 */

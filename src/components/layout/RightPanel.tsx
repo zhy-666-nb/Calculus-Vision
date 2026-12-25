@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, CheckCircle2, Sparkles, AlertTriangle } from 'lucide-react';
+import { Check, CheckCircle2, Sparkles, AlertTriangle, X } from 'lucide-react';
 import { useLabStore } from '../../store/useLabStore';
 import { MathTex } from '../common/MathTex';
 import { formatNumber } from '../../math/symbolic';
@@ -9,6 +9,7 @@ import { formatNumber } from '../../math/symbolic';
  */
 export function RightPanel() {
   const open = useLabStore((s) => s.rightPanelOpen);
+  const setRightPanelOpen = useLabStore((s) => s.setRightPanelOpen);
   const mode = useLabStore((s) => s.mode);
   const functions = useLabStore((s) => s.functions);
   const activeFunctionId = useLabStore((s) => s.activeFunctionId);
@@ -61,19 +62,32 @@ export function RightPanel() {
     <AnimatePresence>
       {open && (
         <motion.aside
-          initial={{ x: 320, opacity: 0 }}
-          animate={{ x: 0, opacity: 1 }}
-          exit={{ x: 320, opacity: 0 }}
-          transition={{ duration: 0.24, ease: 'easeOut' }}
-          className="cv-glass fixed top-16 bottom-20 right-4 z-20 flex w-80 flex-col overflow-hidden rounded-2xl"
+          initial={{ opacity: 0, y: 24 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 24 }}
+          transition={{ duration: 0.22, ease: 'easeOut' }}
+          className="cv-glass fixed inset-x-2.5 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 flex max-h-[56dvh] w-auto flex-col overflow-hidden rounded-2xl lg:inset-x-auto lg:top-16 lg:bottom-20 lg:right-4 lg:max-h-none lg:w-80"
         >
-          <div className="border-b border-white/10 px-4 py-2.5 text-xs font-semibold text-slate-100">
-            {mode === 'explore' && '智能识别与公式面板'}
-            {mode === 'derivative' && '求导解析与切线几何'}
-            {mode === 'integral' && '不定积分与原函数族'}
-            {mode === 'riemann' && '定积分与黎曼和'}
-            {mode === 'ftc' && '微积分基本定理'}
-            {mode === 'revolution' && '三维旋转体参数与对比'}
+          {/* 移动端抽屉拖拽指示条 */}
+          <div className="flex items-center justify-center pt-1.5 lg:hidden">
+            <span className="h-1 w-9 rounded-full bg-white/20" />
+          </div>
+          <div className="flex items-center justify-between border-b border-white/10 px-4 py-2 text-xs font-semibold text-slate-100 lg:py-2.5">
+            <span>
+              {mode === 'explore' && '智能识别与公式面板'}
+              {mode === 'derivative' && '求导解析与切线几何'}
+              {mode === 'integral' && '不定积分与原函数族'}
+              {mode === 'riemann' && '定积分与黎曼和'}
+              {mode === 'ftc' && '微积分基本定理'}
+              {mode === 'revolution' && '三维旋转体参数与对比'}
+            </span>
+            <button
+              onClick={() => setRightPanelOpen(false)}
+              className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
+              title="收起公式面板"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
 
           <div className="cv-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5 text-xs">

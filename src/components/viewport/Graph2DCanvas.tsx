@@ -36,6 +36,13 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
     startViewport: { xMin: -6.5, xMax: 6.5, yMin: -4.2, yMax: 4.2 },
     stroke: [],
   });
+  // 移动端双指捏合缩放与双指平移跟踪
+  const pointersRef = useRef<Map<number, Point2D>>(new Map());
+  const pinchStateRef = useRef<{
+    dist: number;
+    midPx: Point2D;
+    viewport: { xMin: number; xMax: number; yMin: number; yMax: number };
+  } | null>(null);
   const airDrawingRef = useRef<{
     active: boolean;
     mode: 'none' | 'draw' | 'tangent' | 'boundA' | 'boundB';
@@ -263,6 +270,21 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
     const w = rect.width;
     const h = rect.height;
 
+    // 记录活跃指针；双指同时按下时切换为触控捏合缩放+平移
+    pointersRef.current.set(e.pointerId, { x: px, y: py });
+    if (pointersRef.current.size === 2) {
+      const [p1, p2] = Array.from(pointersRef.current.values());
+      pinchStateRef.current = {
+        dist: Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y)),
+        midPx: { x: (p1.x + p2.x) * 0.5, y: (p1.y + p2.y) * 0.5 },
+        viewport: { ...vp },
+      };
+      dragStateRef.current.kind = 'none';
+      dragStateRef.current.stroke = [];
+      return;
+    }
+    if (pointersRef.current.size > 2) return;
+
     // 优先检测是否点击在黎曼和上下限手柄 a / b 上
     if (store.mode === 'riemann') {
       const pa = worldToScreen(store.riemannA, 0, vp, w, h);
@@ -314,14 +336,43 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ds = dragStateRef.current;
-    if (ds.kind === 'none') return;
     const rect = canvas.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
     const w = rect.width;
     const h = rect.height;
     const store = useLabStore.getState();
+
+    if (pointersRef.current.has(e.pointerId)) {
+      pointersRef.current.set(e.pointerId, { x: px, y: py });
+    }
+
+    // 处理双指捏合缩放与同步平移
+    if (pointersRef.current.size === 2 && pinchStateRef.current) {
+      const [p1, p2] = Array.from(pointersRef.current.values());
+      const curDist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const curMid = { x: (p1.x + p2.x) * 0.5, y: (p1.y + p2.y) * 0.5 };
+      const init = pinchStateRef.current;
+      const scale = Math.max(0.15, Math.min(6, init.dist / curDist));
+      const sv = init.viewport;
+      const spanX = sv.xMax - sv.xMin;
+      const spanY = sv.yMax - sv.yMin;
+      const anchorWorld = screenToWorld(init.midPx.x, init.midPx.y, sv, w, h);
+      const newSpanX = Math.max(0.5, Math.min(400, spanX * scale));
+      const newSpanY = Math.max(0.4, Math.min(300, spanY * scale));
+      const rx = curMid.x / Math.max(1, w);
+      const ry = curMid.y / Math.max(1, h);
+      store.setViewport({
+        xMin: anchorWorld.x - rx * newSpanX,
+        xMax: anchorWorld.x + (1 - rx) * newSpanX,
+        yMax: anchorWorld.y + ry * newSpanY,
+        yMin: anchorWorld.y - (1 - ry) * newSpanY,
+      });
+      return;
+    }
+
+    const ds = dragStateRef.current;
+    if (ds.kind === 'none') return;
 
     if (ds.kind === 'draw') {
       const wp = screenToWorld(px, py, store.viewport, w, h);
@@ -363,7 +414,11 @@ export function Graph2DCanvas({ airCursorRef, exportCanvasRef }: Graph2DCanvasPr
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) {
+      pinchStateRef.current = null;
+    }
     const ds = dragStateRef.current;
     if (ds.kind === 'draw' && ds.stroke.length >= 4) {
       const smoothed = smoothStrokePoints(ds.stroke, 3);

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye, EyeOff, History, Plus, Trash2, FolderOpen } from 'lucide-react';
+import { Eye, EyeOff, History, Plus, Trash2, FolderOpen, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLabStore } from '../../store/useLabStore';
 import { MathTex } from '../common/MathTex';
@@ -29,6 +29,7 @@ export function LeftPanel() {
   const toggleFunctionVisible = useLabStore((s) => s.toggleFunctionVisible);
   const removeFunction = useLabStore((s) => s.removeFunction);
   const setActiveFunctionId = useLabStore((s) => s.setActiveFunctionId);
+  const setLeftPanelOpen = useLabStore((s) => s.setLeftPanelOpen);
   const clearAll = useLabStore((s) => s.clearAll);
   const loadExperiment = useLabStore((s) => s.loadExperiment);
   const deleteExperiment = useLabStore((s) => s.deleteExperiment);
@@ -49,14 +50,18 @@ export function LeftPanel() {
     <AnimatePresence>
       {open && (
         <motion.aside
-          initial={{ x: -290, opacity: 0 }}
-          animate={{ x: 0, opacity: 1 }}
-          exit={{ x: -290, opacity: 0 }}
-          transition={{ duration: 0.24, ease: 'easeOut' }}
-          className="cv-glass fixed top-16 bottom-20 left-4 z-20 flex w-72 flex-col overflow-hidden rounded-2xl"
+          initial={{ opacity: 0, y: 24 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 24 }}
+          transition={{ duration: 0.22, ease: 'easeOut' }}
+          className="cv-glass fixed inset-x-2.5 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 flex max-h-[56dvh] w-auto flex-col overflow-hidden rounded-2xl lg:inset-x-auto lg:top-16 lg:bottom-20 lg:left-4 lg:max-h-none lg:w-72"
         >
+          {/* 移动端抽屉拖拽指示条 */}
+          <div className="flex items-center justify-center pt-1.5 lg:hidden">
+            <span className="h-1 w-9 rounded-full bg-white/20" />
+          </div>
           {/* 顶部分段标签 */}
-          <div className="flex border-b border-white/10 p-1.5 text-[11px]">
+          <div className="flex items-center gap-1 border-b border-white/10 p-1.5 text-[11px]">
             {[
               { id: 'functions', label: '函数列表' },
               { id: 'history', label: '运算历史' },
@@ -65,13 +70,20 @@ export function LeftPanel() {
               <button
                 key={t.id}
                 onClick={() => setTab(t.id as typeof tab)}
-                className={`flex-1 rounded-xl py-1.5 font-medium transition ${
+                className={`flex-1 whitespace-nowrap rounded-xl py-1.5 font-medium transition ${
                   tab === t.id ? 'bg-white/12 text-white' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 {t.label}
               </button>
             ))}
+            <button
+              onClick={() => setLeftPanelOpen(false)}
+              className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
+              title="收起函数面板"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
 
           {tab === 'functions' && (

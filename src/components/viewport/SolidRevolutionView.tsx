@@ -322,6 +322,7 @@ export function SolidRevolutionView() {
   const config = useLabStore((s) => s.revolutionConfig);
   const result = useLabStore((s) => s.revolutionResult);
   const leftPanelOpen = useLabStore((s) => s.leftPanelOpen);
+  const rightPanelOpen = useLabStore((s) => s.rightPanelOpen);
   const refreshRevolution = useLabStore((s) => s.refreshRevolution);
   const updateRevolutionConfig = useLabStore((s) => s.updateRevolutionConfig);
 
@@ -344,17 +345,17 @@ export function SolidRevolutionView() {
         <RevolutionScene />
       </Canvas>
 
-      {/* 顶部悬浮信息胶囊：公式 + 当前选中微元高亮提示 */}
+      {/* 顶部悬浮信息胶囊：公式 + 当前选中微元高亮提示（移动端支持横向滚动不溢出） */}
       {result && !result.hasError && (
-        <div className="cv-glass pointer-events-auto absolute top-16 left-1/2 z-10 flex -translate-x-1/2 items-center gap-4 rounded-2xl px-4 py-2 text-xs">
-          <div className="flex items-center gap-2">
+        <div className="cv-glass cv-no-scrollbar pointer-events-auto absolute top-[calc(3.65rem+env(safe-area-inset-top))] left-1/2 z-10 flex max-w-[calc(100vw-1.25rem)] -translate-x-1/2 items-center gap-3 overflow-x-auto whitespace-nowrap rounded-2xl px-3 py-1.5 text-[11px] lg:top-16 lg:gap-4 lg:px-4 lg:py-2 lg:text-xs">
+          <div className="flex shrink-0 items-center gap-1.5">
             <span className={`h-2 w-2 rounded-full ${config.axis === 'x' ? 'bg-rose-400' : 'bg-emerald-400'}`} />
-            <span className="text-slate-300">绕 {config.axis.toUpperCase()} 轴旋转</span>
+            <span className="text-slate-300">绕 {config.axis.toUpperCase()} 轴</span>
           </div>
-          <div className="h-4 w-px bg-white/15" />
-          <MathTex tex={result.activeMethod.formulaLatex} className="text-sky-200" />
-          <div className="h-4 w-px bg-white/15" />
-          <div className="flex items-center gap-1.5">
+          <div className="h-4 w-px shrink-0 bg-white/15" />
+          <MathTex tex={result.activeMethod.formulaLatex} className="shrink-0 text-sky-200" />
+          <div className="h-4 w-px shrink-0 bg-white/15" />
+          <div className="flex shrink-0 items-center gap-1.5">
             <span className="text-slate-400">V =</span>
             <span className="font-mono font-semibold text-amber-300">
               {result.activeMethod.exact.exactText ?? formatNumber(result.activeMethod.volume, 5)}
@@ -363,12 +364,12 @@ export function SolidRevolutionView() {
         </div>
       )}
 
-      {/* 左下角微元独立检视卡片（自动避让左侧面板） */}
+      {/* 左下角微元独立检视卡片（桌面端避让左侧面板；移动端有抽屉打开时自动隐藏） */}
       {activeSlice && (
         <div
-          className={`cv-glass pointer-events-auto absolute bottom-20 z-10 rounded-xl px-3.5 py-2.5 text-[11px] text-slate-300 transition-all duration-200 ${
-            leftPanelOpen ? 'left-[19.5rem]' : 'left-4'
-          }`}
+          className={`cv-glass pointer-events-auto absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-2.5 z-10 rounded-xl px-3 py-2 text-[11px] text-slate-300 transition-all duration-200 lg:bottom-20 lg:px-3.5 lg:py-2.5 ${
+            leftPanelOpen || rightPanelOpen ? 'hidden lg:block' : 'block'
+          } ${leftPanelOpen ? 'lg:left-[19.5rem]' : 'lg:left-4'}`}
         >
           <div className="mb-1 flex items-center gap-2 font-medium text-amber-300">
             <span className="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]" />

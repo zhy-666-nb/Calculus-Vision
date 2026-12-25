@@ -237,13 +237,18 @@ const ROLE_COLORS: Record<MathFunctionItem['role'], string> = {
 
 let toastTimer: number | null = null;
 
+/** 检测是否处于移动端/窄屏视口（< 1024px 默认收起侧栏，保证打开即全屏纯净画布） */
+function isCompactViewport(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth < 1024;
+}
+
 export const useLabStore = create<LabStoreState>((set, get) => ({
   mode: 'explore',
   toolMode: 'pan',
   viewport: { ...DEFAULT_VIEWPORT },
   isFullscreen: false,
-  leftPanelOpen: true,
-  rightPanelOpen: true,
+  leftPanelOpen: !isCompactViewport(),
+  rightPanelOpen: !isCompactViewport(),
   settingsOpen: false,
   fps: 60,
   isPaused: false,
@@ -323,7 +328,7 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
     smoothingMinCutoff: 1.35,
     smoothingBeta: 0.045,
     showSkeleton: true,
-    showCameraPiP: true,
+    showCameraPiP: !isCompactViewport(),
     airDrawTrigger: 'pinch',
   },
 
@@ -386,8 +391,17 @@ export const useLabStore = create<LabStoreState>((set, get) => ({
     }
   },
 
-  setLeftPanelOpen: (leftPanelOpen) => set({ leftPanelOpen }),
-  setRightPanelOpen: (rightPanelOpen) => set({ rightPanelOpen }),
+  setLeftPanelOpen: (leftPanelOpen) =>
+    set((s) => ({
+      leftPanelOpen,
+      // 移动端互斥底部抽屉，避免两个面板叠压
+      rightPanelOpen: leftPanelOpen && isCompactViewport() ? false : s.rightPanelOpen,
+    })),
+  setRightPanelOpen: (rightPanelOpen) =>
+    set((s) => ({
+      rightPanelOpen,
+      leftPanelOpen: rightPanelOpen && isCompactViewport() ? false : s.leftPanelOpen,
+    })),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   setFps: (fps) => set({ fps }),
 

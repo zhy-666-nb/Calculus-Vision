@@ -65,22 +65,24 @@ export function BottomDock() {
   };
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-3 z-30 flex flex-col items-center gap-1.5 px-4">
-      {/* 手势轻量提示胶囊 */}
+    <div className="pointer-events-none fixed inset-x-0 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex flex-col items-center gap-1.5 px-2.5 lg:bottom-3 lg:px-4">
+      {/* 手势轻量提示胶囊（移动端仅在真实检测到手势时浮现，平时收起留白） */}
       <button
         onClick={() => setSettingsOpen(true)}
-        className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/10 bg-[#070b14]/70 px-3 py-0.5 text-[10px] text-slate-400 backdrop-blur-md hover:border-sky-400/40 hover:text-slate-200 transition"
+        className={`pointer-events-auto items-center gap-2 rounded-full border border-white/10 bg-[#070b14]/75 px-3 py-0.5 text-[10px] text-slate-400 backdrop-blur-md transition hover:border-sky-400/40 hover:text-slate-200 ${
+          activeGesture !== 'none' ? 'flex' : 'hidden lg:flex'
+        }`}
       >
-        <Hand className={`h-3 w-3 ${activeGesture !== 'none' ? 'text-sky-400' : 'text-slate-500'}`} />
-        <span>
+        <Hand className={`h-3 w-3 shrink-0 ${activeGesture !== 'none' ? 'text-sky-400' : 'text-slate-500'}`} />
+        <span className="truncate">
           {activeGesture !== 'none'
             ? gestureLabel
             : '手势提示：捏合绘制 · 右滑求导 · 左滑积分 · 握拳黎曼和 · 张掌保持暂停（点击查看全部）'}
         </span>
       </button>
 
-      {/* 主悬浮 Dock（保持单行精致不换行） */}
-      <div className="cv-glass-strong pointer-events-auto flex max-w-[96vw] flex-nowrap items-center justify-center gap-0.5 overflow-x-auto whitespace-nowrap rounded-2xl px-2 py-1.5 cv-scroll">
+      {/* 主悬浮 Dock：移动端 justify-start 支持完整横滑不截断左侧，桌面端居中 */}
+      <div className="cv-glass-strong cv-no-scrollbar pointer-events-auto flex max-w-full flex-nowrap items-center justify-start gap-0.5 overflow-x-auto whitespace-nowrap rounded-2xl px-1.5 py-1.5 lg:max-w-[96vw] lg:justify-center lg:px-2">
         {/* 模式切换 */}
         {MODES.map((m) => {
           const Icon = m.icon;
